@@ -92,6 +92,15 @@ export const routes: Routes = [
     pathMatch: 'full'
   },
   {
+    path: 'whatsapp',
+    loadComponent: () => import('./features/whatsapp-redirect/whatsapp-redirect.component').then(m => m.WhatsappRedirectComponent)
+  },
+  {
+    path: 'wpp',
+    redirectTo: 'whatsapp',
+    pathMatch: 'full'
+  },
+  {
     path: '**',
     canActivate: [rootRedirectGuard],
     loadComponent: () => import('./features/planos/planos.component').then(m => m.PlanosComponent)
