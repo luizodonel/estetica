@@ -156,8 +156,14 @@ const PLANOS_PADRAO: PlanoAssinatura[] = [
             <button
               type="button"
               (click)="abrirModalSuporte()"
-              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-slate-900 text-slate-800 font-bold text-xs shadow-sm transition-all cursor-pointer">
-              <span>💬</span>
+              class="group inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#25D366]/10 hover:bg-[#25D366] border border-[#25D366]/50 hover:border-[#25D366] text-[#128C7E] hover:text-white font-bold text-xs shadow-sm transition-all cursor-pointer">
+              <svg
+                class="w-4 h-4 text-[#25D366] group-hover:text-white transition-colors shrink-0"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true">
+                <path d="M12.031 2C6.504 2 2.01 6.494 2.01 12.021c0 1.766.461 3.49 1.337 5.008L2 22l5.107-1.339a9.974 9.974 0 0 0 4.924 1.298h.004c5.526 0 10.02-4.494 10.02-10.021C22.055 6.494 17.558 2 12.031 2zm5.839 14.222c-.246.691-1.434 1.32-1.979 1.402-.507.076-1.15.108-1.855-.117-.428-.136-.978-.318-1.685-.623-2.966-1.281-4.902-4.274-5.05-4.472-.148-.197-1.206-1.605-1.206-3.062 0-1.457.763-2.174 1.034-2.471.271-.296.591-.37.788-.37.197 0 .394.002.567.01.182.009.426-.069.666.508.246.592.838 2.048.912 2.196.074.148.123.321.025.518-.099.197-.148.321-.296.493-.148.173-.311.386-.444.518-.148.148-.302.309-.13.605.173.296.767 1.265 1.646 2.049 1.131 1.009 2.084 1.322 2.38 1.47.296.148.469.123.641-.074.173-.197.739-.863.937-1.159.197-.296.394-.247.666-.148.271.099 1.726.814 2.022.962.296.148.493.222.567.345.074.123.074.715-.172 1.406z" />
+              </svg>
               <span>Suporte & Dúvidas (Resposta no WhatsApp)</span>
             </button>
           </div>
