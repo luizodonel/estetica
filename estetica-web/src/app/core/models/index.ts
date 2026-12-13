@@ -328,6 +328,38 @@ export interface AssinaturaStatusResponse {
   beneficioAtivo?: BeneficioAtivo | null;
 }
 
+export interface CartaoCreditoRequest {
+  nomeTitular: string;
+  numeroCartao: string;
+  mesValidade: string;
+  anoValidade: string;
+  cvv: string;
+  cep: string;
+  numeroEndereco: string;
+  cpfCnpjTitular?: string;
+}
+
+export interface CheckoutCartaoRequest {
+  slug?: string;
+  plano: string;
+  ciclo: string;
+  cupom?: string;
+  parcelas: number;
+  cartao: CartaoCreditoRequest;
+}
+
+export interface CheckoutCartaoResponse {
+  paymentId: string;
+  subscriptionId?: string | null;
+  status: string;
+  pago: boolean;
+  valor: number;
+  parcelas: number;
+  valorParcela: number;
+  dataVencimento?: string | null;
+  mensagem: string;
+}
+
 export interface RelatorioEspecialistaItem {
   agendamentoId: number;
   dataHoraInicio: string;

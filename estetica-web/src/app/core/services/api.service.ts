@@ -22,6 +22,8 @@ import {
   CadastroLojistaResponse,
   StatusPagamentoResponse,
   AssinaturaStatusResponse,
+  CheckoutCartaoRequest,
+  CheckoutCartaoResponse,
   RelatorioGeralResponse,
   PrimeiroAcessoRequest,
   VerificarPrimeiroAcessoResponse,
@@ -388,13 +390,8 @@ export class ApiService {
     return this.http.post<AssinaturaStatusResponse>(`${this.baseUrl}/onboarding/assinatura/gerar-pix`, null, { params });
   }
 
-  gerarCheckoutCartaoAssinatura(slug?: string, plano?: string, ciclo?: string, cupom?: string): Observable<{ preferenceId: string; checkoutUrl: string; valor: number }> {
-    let params = new HttpParams();
-    if (slug) params = params.set('slug', slug);
-    if (plano) params = params.set('plano', plano);
-    if (ciclo) params = params.set('ciclo', ciclo);
-    if (cupom) params = params.set('cupom', cupom);
-    return this.http.post<{ preferenceId: string; checkoutUrl: string; valor: number }>(`${this.baseUrl}/onboarding/assinatura/gerar-cartao`, null, { params });
+  gerarCheckoutCartaoAssinatura(payload: CheckoutCartaoRequest): Observable<CheckoutCartaoResponse> {
+    return this.http.post<CheckoutCartaoResponse>(`${this.baseUrl}/onboarding/assinatura/gerar-cartao`, payload);
   }
 
   validarCupom(codigo: string, plano?: string, ciclo?: string): Observable<ValidarCupomResponse> {

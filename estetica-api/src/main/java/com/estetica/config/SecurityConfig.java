@@ -43,7 +43,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Endpoints Públicos
                         .requestMatchers("/api/v1/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/onboarding/lojista", "/api/v1/onboarding/webhook-mercadopago").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/onboarding/lojista", "/api/v1/onboarding/webhook-asaas").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/onboarding/planos",
                                 "/api/v1/onboarding/cupons/validar",

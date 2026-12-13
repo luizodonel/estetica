@@ -21,11 +21,11 @@ public interface LojistaRepository extends JpaRepository<Lojista, Long> {
 
     Optional<Lojista> findByTelefoneWhatsApp(String telefoneWhatsApp);
 
-    Optional<Lojista> findByMercadoPagoPaymentId(String mercadoPagoPaymentId);
+    Optional<Lojista> findByAsaasPaymentId(String asaasPaymentId);
 
     Optional<Lojista> findByRenovacaoPaymentId(String renovacaoPaymentId);
 
-    @org.springframework.data.jpa.repository.Query("SELECT l FROM Lojista l WHERE l.mercadoPagoPaymentId = :paymentId OR l.renovacaoPaymentId = :paymentId")
+    @org.springframework.data.jpa.repository.Query("SELECT l FROM Lojista l WHERE l.asaasPaymentId = :paymentId OR l.renovacaoPaymentId = :paymentId OR l.asaasSubscriptionId = :paymentId")
     Optional<Lojista> findByQualquerPaymentId(@org.springframework.data.repository.query.Param("paymentId") String paymentId);
 
     boolean existsBySlugIgnoreCase(String slug);

@@ -98,7 +98,10 @@ public class Lojista implements UserDetails {
     private String statusPagamento = "PENDENTE";
 
     @Column(name = "mercado_pago_payment_id", length = 100)
-    private String mercadoPagoPaymentId;
+    private String asaasPaymentId;
+
+    @Column(name = "asaas_subscription_id", length = 100)
+    private String asaasSubscriptionId;
 
     @Column(name = "pix_copia_cola", columnDefinition = "TEXT")
     private String pixCopiaCola;

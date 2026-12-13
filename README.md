@@ -1,6 +1,6 @@
 # 📅 Agendoou — Plataforma SaaS Multi-Nicho de Agendamento Online & Gestão
 
-Plataforma completa **SaaS Multi-Tenant e White-Label** de agendamento online, gestão operacional, prontuários e cobrança recorrente via PIX (Mercado Pago), projetada para atender **13 setores de serviços** (Clínicas de Estética, Salões de Beleza, Barbearias, Clínicas Médicas, Odontologia, Psicologia, Nutrição, Pilates & Personal, Spas, Estúdios de Tatuagem, Estúdios Fotográficos, Estética Automotiva e Restaurantes).
+Plataforma completa **SaaS Multi-Tenant e White-Label** de agendamento online, gestão operacional, prontuários e assinaturas recorrentes via PIX e Cartão de Crédito (Asaas), projetada para atender **13 setores de serviços** (Clínicas de Estética, Salões de Beleza, Barbearias, Clínicas Médicas, Odontologia, Psicologia, Nutrição, Pilates & Personal, Spas, Estúdios de Tatuagem, Estúdios Fotográficos, Estética Automotiva e Restaurantes).
 
 Desenvolvida com foco em **alta conversão mobile (Product-Led Growth com 7 dias de Teste Grátis instantâneo)**, provisionamento automático de subdomínios no Coolify, catálogo pré-configurado por setor e tratamento rigoroso de concorrência (*double-booking*).
 

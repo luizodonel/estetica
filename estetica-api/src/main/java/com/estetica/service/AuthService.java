@@ -35,7 +35,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TenantResolverService tenantResolverService;
-    private final MercadoPagoService mercadoPagoService;
+    private final AsaasService asaasService;
     private final HttpServletRequest httpServletRequest;
 
     @Transactional
@@ -255,7 +255,7 @@ public class AuthService {
         boolean assinaturaVencida = !isTrialAtivo && lojista.getDataVencimento() != null && agora.isAfter(lojista.getDataVencimento());
 
         if (pendenteInicial || assinaturaVencida) {
-            String payIdAtual = assinaturaVencida ? lojista.getRenovacaoPaymentId() : lojista.getMercadoPagoPaymentId();
+            String payIdAtual = assinaturaVencida ? lojista.getRenovacaoPaymentId() : lojista.getAsaasPaymentId();
             String pixCopiaColaAtual = assinaturaVencida ? lojista.getRenovacaoPixCopiaCola() : lojista.getPixCopiaCola();
             String pixQrAtual = assinaturaVencida ? lojista.getRenovacaoPixQrCodeBase64() : lojista.getPixQrCodeBase64();
             boolean precisaGerarNovoPix = (pixQrAtual == null || pixCopiaColaAtual == null)
@@ -265,45 +265,59 @@ public class AuthService {
                 try {
                     ClinicaTenant tenant = tenantRepository.findBySlugIgnoreCase(lojistaSlug).orElse(null);
                     if (tenant != null) {
-                        BigDecimal valorCobrar = lojista.getValorAdesao() != null ? lojista.getValorAdesao() : new BigDecimal("149.90");
+                        BigDecimal valorCobrar = lojista.getValorAdesao() != null ? lojista.getValorAdesao() : new BigDecimal("99.90");
                         String desc = assinaturaVencida
-                                ? "Renovação Mensal da Assinatura - " + lojista.getNomeEmpresa()
-                                : "Ativação Sistema Lojista Digital - " + lojista.getNomeEmpresa();
-                        Map<String, Object> mp = mercadoPagoService.criarPagamentoPix(tenant, lojista, valorCobrar, desc);
-                        if (mp != null) {
-                            payIdAtual = String.valueOf(mp.get("id"));
-                            Map<String, Object> poi = (Map<String, Object>) mp.get("point_of_interaction");
-                            if (poi != null && poi.get("transaction_data") != null) {
-                                Map<String, Object> td = (Map<String, Object>) poi.get("transaction_data");
-                                pixCopiaColaAtual = (String) td.get("qr_code");
-                                pixQrAtual = (String) td.get("qr_code_base64");
-                                if (assinaturaVencida) {
-                                    lojista.setRenovacaoPaymentId(payIdAtual);
-                                    lojista.setRenovacaoPixCopiaCola(pixCopiaColaAtual);
-                                    lojista.setRenovacaoPixQrCodeBase64(pixQrAtual);
-                                    lojista.setRenovacaoCriadaEm(agora);
-                                } else {
-                                    lojista.setMercadoPagoPaymentId(payIdAtual);
-                                    lojista.setPixCopiaCola(pixCopiaColaAtual);
-                                    lojista.setPixQrCodeBase64(pixQrAtual);
-                                }
-                                lojista = lojistaRepository.save(lojista);
+                                ? "Renovação Mensal da Assinatura Agendoou - " + lojista.getNomeEmpresa()
+                                : "Ativação Assinatura Agendoou - " + lojista.getNomeEmpresa();
+                        String extRef = "AGENDOOU|LOJISTA-" + lojista.getId() + "|MENSAL";
+                        AsaasService.AsaasCheckoutResult asaas = asaasService.criarCobrancaAssinatura(
+                                tenant,
+                                lojista,
+                                valorCobrar,
+                                "MENSAL",
+                                "PIX",
+                                1,
+                                desc,
+                                extRef,
+                                null,
+                                null
+                        );
+                        if (asaas != null && asaas.paymentId() != null) {
+                            payIdAtual = asaas.paymentId();
+                            pixCopiaColaAtual = asaas.pixCopiaCola();
+                            pixQrAtual = asaas.pixQrCodeBase64();
+                            if (asaas.subscriptionId() != null) {
+                                lojista.setAsaasSubscriptionId(asaas.subscriptionId());
                             }
+                            if (assinaturaVencida) {
+                                lojista.setRenovacaoPaymentId(payIdAtual);
+                                lojista.setRenovacaoPixCopiaCola(pixCopiaColaAtual);
+                                lojista.setRenovacaoPixQrCodeBase64(pixQrAtual);
+                                lojista.setRenovacaoCriadaEm(agora);
+                            } else {
+                                lojista.setAsaasPaymentId(payIdAtual);
+                                lojista.setPixCopiaCola(pixCopiaColaAtual);
+                                lojista.setPixQrCodeBase64(pixQrAtual);
+                            }
+                            lojista = lojistaRepository.save(lojista);
                         }
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ex) {
+                    log.warn("[AuthService] Falha ao gerar PIX Asaas no login pendente: {}", ex.getMessage());
+                }
             }
 
+            BigDecimal valorPendente = lojista.getValorAdesao() != null ? lojista.getValorAdesao() : new BigDecimal("99.90");
             String msgPendencia = assinaturaVencida
-                    ? "Sua assinatura mensal venceu. Realize o pagamento PIX de renovação (R$ 149,90) para reativar seu painel."
-                    : "O seu acesso está aguardando a confirmação do pagamento PIX de ativação (R$ 149,90).";
+                    ? "Sua assinatura venceu. Realize o pagamento PIX de renovação (R$ " + valorPendente + ") para reativar seu painel."
+                    : "O seu acesso está aguardando a confirmação do pagamento PIX de ativação (R$ " + valorPendente + ").";
 
             throw new PagamentoPendenteException(
                     msgPendencia,
                     payIdAtual,
                     pixCopiaColaAtual,
                     pixQrAtual,
-                    lojista.getValorAdesao() != null ? lojista.getValorAdesao() : new BigDecimal("149.90")
+                    valorPendente
             );
         }
 

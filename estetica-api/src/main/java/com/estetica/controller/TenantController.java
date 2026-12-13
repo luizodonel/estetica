@@ -93,43 +93,30 @@ public class TenantController {
     }
 
     @GetMapping("/status-pagamento/{paymentId}")
-    @Operation(summary = "Consulta o status do pagamento Pix e libera o acesso caso aprovado")
+    @Operation(summary = "Consulta o status do pagamento no Asaas e libera o acesso caso aprovado")
     public ResponseEntity<StatusPagamentoResponse> consultarStatusPagamento(@PathVariable String paymentId) {
         return ResponseEntity.ok(tenantService.verificarStatusPagamento(paymentId));
     }
 
-    @PostMapping("/webhook-mercadopago")
-    @Operation(summary = "Webhook do Mercado Pago para notificação instantânea de pagamentos")
-    public ResponseEntity<Void> webhookMercadoPago(
-            @RequestParam(required = false) String id,
-            @RequestParam(required = false) String topic,
-            @RequestBody(required = false) Map<String, Object> body) {
-        try {
-            String paymentId = id;
-            if (paymentId == null && body != null && body.get("data") instanceof Map) {
-                Map<String, Object> data = (Map<String, Object>) body.get("data");
-                if (data.get("id") != null) {
-                    paymentId = String.valueOf(data.get("id"));
-                }
-            }
-            if (paymentId != null) {
-                tenantService.verificarStatusPagamento(paymentId);
-            }
-        } catch (Exception ignored) {
-        }
-        return ResponseEntity.ok().build();
+    @PostMapping("/webhook-asaas")
+    @Operation(summary = "Webhook oficial do Asaas para confirmação instantânea de assinaturas PIX e Cartão")
+    public ResponseEntity<Map<String, Object>> webhookAsaas(
+            @RequestHeader(value = "asaas-access-token", required = false) String tokenHeader,
+            @RequestBody(required = false) AsaasWebhookPayload payload) {
+        boolean processado = tenantService.processarWebhookAsaas(tokenHeader, payload);
+        return ResponseEntity.ok(Map.of("received", true, "processed", processado));
     }
 
     @GetMapping("/assinatura")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Consulta o status da assinatura mensal e dados do Pix de renovação")
+    @Operation(summary = "Consulta o status da assinatura e benefícios ativos")
     public ResponseEntity<AssinaturaStatusResponse> obterStatusAssinatura(@RequestParam(required = false) String slug) {
         return ResponseEntity.ok(tenantService.obterStatusAssinatura(slug));
     }
 
     @PostMapping("/assinatura/gerar-pix")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Força a geração de um novo Pix de assinatura/renovação para o plano e ciclo selecionados")
+    @Operation(summary = "Gera assinatura/cobrança PIX no Asaas para o plano e ciclo selecionados")
     public ResponseEntity<AssinaturaStatusResponse> forcarGerarPixRenovacao(
             @RequestParam(required = false) String slug,
             @RequestParam(required = false) String plano,
@@ -140,13 +127,24 @@ public class TenantController {
 
     @PostMapping("/assinatura/gerar-cartao")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Gera link de pagamento por Cartão de Crédito (Checkout Pro Mercado Pago) para o plano e ciclo selecionados")
-    public ResponseEntity<Map<String, Object>> gerarCheckoutCartao(
-            @RequestParam(required = false) String slug,
-            @RequestParam(required = false) String plano,
-            @RequestParam(required = false) String ciclo,
-            @RequestParam(required = false) String cupom) {
-        return ResponseEntity.ok(tenantService.gerarCheckoutCartaoAssinatura(slug, plano, ciclo, cupom));
+    @Operation(summary = "Processa assinatura/cobrança por Cartão de Crédito via Checkout Transparente Asaas")
+    public ResponseEntity<CheckoutCartaoResponse> gerarCheckoutCartao(
+            @RequestBody CheckoutCartaoRequest request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        String remoteIp = extrairIp(httpRequest);
+        return ResponseEntity.ok(tenantService.pagarComCartaoTransparente(request, remoteIp));
+    }
+
+    private String extrairIp(jakarta.servlet.http.HttpServletRequest req) {
+        String xff = req.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        String realIp = req.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
+        }
+        return req.getRemoteAddr() != null ? req.getRemoteAddr() : "127.0.0.1";
     }
 }
 

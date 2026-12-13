@@ -494,7 +494,7 @@ export class OnboardingLojistaComponent implements OnInit, OnDestroy {
     return this.setorService.obterConfig(this.setorSelecionado());
   });
 
-  // PIX Mercado Pago Signals
+  // PIX Asaas Signals
   pixPaymentId = signal<string | null>(null);
   pixQrCodeBase64 = signal<string | null>(null);
   pixCopiaCola = signal<string | null>(null);

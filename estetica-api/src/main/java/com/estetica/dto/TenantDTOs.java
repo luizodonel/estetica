@@ -190,4 +190,53 @@ public class TenantDTOs {
         Integer promocaoUsosAtuais,
         Integer promocaoVagasRestantes
     ) {}
+
+    public record CartaoCreditoRequest(
+        String nomeTitular,
+        String numeroCartao,
+        String mesValidade,
+        String anoValidade,
+        String cvv,
+        String cep,
+        String numeroEndereco,
+        String cpfCnpjTitular
+    ) {}
+
+    public record CheckoutCartaoRequest(
+        String slug,
+        String plano,
+        String ciclo,
+        String cupom,
+        Integer parcelas,
+        CartaoCreditoRequest cartao
+    ) {}
+
+    public record CheckoutCartaoResponse(
+        String paymentId,
+        String subscriptionId,
+        String status,
+        boolean pago,
+        BigDecimal valor,
+        int parcelas,
+        BigDecimal valorParcela,
+        LocalDateTime dataVencimento,
+        String mensagem
+    ) {}
+
+    public record AsaasWebhookPayload(
+        String id,
+        String event,
+        AsaasWebhookPayment payment
+    ) {}
+
+    public record AsaasWebhookPayment(
+        String id,
+        String subscription,
+        String customer,
+        BigDecimal value,
+        String billingType,
+        String status,
+        String externalReference,
+        String description
+    ) {}
 }

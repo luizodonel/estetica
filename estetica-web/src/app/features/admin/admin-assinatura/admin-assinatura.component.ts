@@ -1,10 +1,10 @@
-import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { Component, HostListener, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { TenantService } from '../../../core/services/tenant.service';
-import { AssinaturaStatusResponse, BeneficioAtivo, PlanoAssinatura, ValidarCupomResponse } from '../../../core/models';
+import { AssinaturaStatusResponse, BeneficioAtivo, CartaoCreditoRequest, PlanoAssinatura, ValidarCupomResponse } from '../../../core/models';
 import { CicloFaturacao, PlanoId } from '../../planos/planos.component';
 
 const PLANOS_PADRAO_ADMIN: PlanoAssinatura[] = [
@@ -632,10 +632,10 @@ function mesesDoCiclo(ciclo?: string | null): number {
                 </div>
               </div>
 
-              <div class="space-y-2">
+              <div>
                 <button
                   type="button"
-                  (click)="gerarPixParaPlano(plano.codigo); $event.stopPropagation()"
+                  (click)="abrirModalCheckout(plano.codigo); $event.stopPropagation()"
                   [disabled]="carregando()"
                   [class.bg-rose-600]="plano.destaque"
                   [class.hover:bg-rose-700]="plano.destaque"
@@ -644,16 +644,8 @@ function mesesDoCiclo(ciclo?: string | null): number {
                   [class.bg-slate-100]="!plano.destaque && planoSelecionado() !== plano.codigo"
                   [class.text-slate-800]="!plano.destaque && planoSelecionado() !== plano.codigo"
                   [class.hover:bg-slate-200]="!plano.destaque && planoSelecionado() !== plano.codigo"
-                  class="w-full min-h-[42px] py-2.5 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer">
-                  <span>⚡ Pagar com PIX: R$ {{ formatarMoeda(obterTotalPlano(plano)) }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  (click)="pagarComCartao(plano.codigo); $event.stopPropagation()"
-                  [disabled]="carregando() || gerandoCartao()"
-                  class="w-full min-h-[42px] py-2.5 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer disabled:opacity-50">
-                  <span>💳 Pagar com Cartão de Crédito</span>
+                  class="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50">
+                  <span>Assinar</span>
                 </button>
               </div>
 
@@ -662,100 +654,297 @@ function mesesDoCiclo(ciclo?: string | null): number {
 
         </div>
 
-        <!-- ========================================================================= -->
-        <!-- 3. BLOCO DE PAGAMENTO PIX MERCADO PAGO -->
-        <!-- ========================================================================= -->
-        @if (dados(); as sub) {
-          @if (pagamentoAprovado()) {
-            <div class="p-8 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-4 animate-scale-up">
-              <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-3xl mx-auto">
-                🎉
-              </div>
-              <h2 class="text-2xl font-extrabold text-slate-900">
-                Pagamento Aprovado com Sucesso!
-              </h2>
-              <p class="text-sm text-emerald-800 max-w-lg mx-auto">
-                Sua assinatura foi atualizada e todos os dias anteriores restantes foram somados.
-              </p>
-              <p class="text-xs text-slate-600">
-                Novo Vencimento: <strong class="text-slate-900">{{ formatarData(novoVencimento() || sub.dataVencimento) }}</strong>
-              </p>
+        @if (pagamentoAprovado() && !modalAberto()) {
+          <div class="p-8 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
+            <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl mx-auto">
+              ✓
             </div>
-          } @else if (sub.pixQrCodeBase64 || sub.pixCopiaCola) {
-            <div id="box-pix-checkout" class="p-6 sm:p-8 rounded-2xl bg-white border-2 border-rose-200 shadow-md space-y-6">
-              <div class="text-center space-y-1.5">
-                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                  ⚡ Checkout PIX Instantâneo • Mercado Pago
-                </span>
-                <h3 class="text-xl sm:text-2xl font-extrabold text-slate-900">
-                  {{ planoSelecionadoObj().nome }} — Ciclo {{ labelCicloAtual() }}
-                </h3>
-                <p class="text-xs sm:text-sm text-slate-500">
-                  Valor do PIX gerado: <strong class="text-slate-900">R$ {{ formatarMoeda(sub.valorMensalidade || valorTotalSelecionado()) }}</strong>. A liberação ocorre automaticamente em segundos após o pagamento.
-                </p>
-              </div>
-
-              <div class="flex flex-col md:flex-row items-center justify-center gap-8 py-2">
-                <!-- QR Code -->
-                <div class="flex flex-col items-center">
-                  <div class="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                    @if (sub.pixQrCodeBase64) {
-                      <img
-                        [src]="'data:image/png;base64,' + sub.pixQrCodeBase64"
-                        alt="QR Code Pix"
-                        class="w-48 h-48 sm:w-52 sm:h-52 object-contain" />
-                    }
-                  </div>
-                  <span class="text-[11px] text-slate-400 mt-2">Escaneie no aplicativo do seu banco</span>
-                </div>
-
-                <!-- Copia e Cola -->
-                <div class="w-full md:w-1/2 space-y-4">
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1.5">
-                      Código PIX Copia e Cola:
-                    </label>
-                    <div class="flex items-center gap-2">
-                      <input
-                        type="text"
-                        readonly
-                        [value]="sub.pixCopiaCola || ''"
-                        class="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono text-slate-700 truncate focus:outline-none select-all" />
-                      <button
-                        type="button"
-                        (click)="copiarPix(sub.pixCopiaCola)"
-                        class="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-all shrink-0 shadow-sm">
-                        {{ copiado() ? '✓ Copiado!' : '📋 Copiar' }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-3">
-                    <div class="w-3 h-3 rounded-full bg-amber-500 animate-ping shrink-0"></div>
-                    <div class="text-xs text-amber-900">
-                      <span class="font-bold block">Aguardando confirmação automática...</span>
-                      <span class="text-[11px] text-amber-800">Verificamos o pagamento a cada 3 segundos.</span>
-                    </div>
-                  </div>
-
-                  <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <span class="text-xs text-slate-500">Prefere parcelar ou pagar no crédito?</span>
-                    <button
-                      type="button"
-                      (click)="pagarComCartao(planoSelecionado())"
-                      [disabled]="gerandoCartao()"
-                      class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer disabled:opacity-50">
-                      💳 {{ gerandoCartao() ? 'Abrindo Checkout...' : 'Pagar com Cartão de Crédito' }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          }
+            <h2 class="text-xl font-extrabold text-slate-900">
+              Assinatura Ativada com Sucesso!
+            </h2>
+            <p class="text-sm text-emerald-800 max-w-lg mx-auto">
+              Sua assinatura foi atualizada e todos os dias anteriores restantes foram somados.
+            </p>
+            <p class="text-xs text-slate-600">
+              Novo Vencimento: <strong class="text-slate-900">{{ formatarData(novoVencimento() || dados()?.dataVencimento) }}</strong>
+            </p>
+          </div>
         }
 
       </div>
     </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL DE CHECKOUT TRANSPARENTE ASAAS (PIX & CARTÃO DE CRÉDITO) -->
+    <!-- ========================================================================= -->
+    @if (modalAberto()) {
+      <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+        (click)="fecharModal()">
+        <div
+          class="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          (click)="$event.stopPropagation()">
+
+          <!-- Cabeçalho da Modal -->
+          <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <span class="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                Pagamento Seguro • Agendoou
+              </span>
+              <h2 class="mt-1.5 text-xl font-extrabold text-slate-900">
+                {{ planoSelecionadoObj().nome }} ({{ labelCicloAtual() }})
+              </h2>
+              <p class="mt-0.5 text-sm font-extrabold text-emerald-600">
+                R$ {{ formatarMoeda(valorTotalSelecionado()) }}
+                <span class="text-xs font-medium text-slate-500">
+                  {{ cicloSelecionado() === 'ANUAL' ? '/ano' : (cicloSelecionado() === 'SEMESTRAL' ? '/semestre' : '/mês') }}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              (click)="fecharModal()"
+              class="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              aria-label="Fechar modal">
+              ✕
+            </button>
+          </div>
+
+          @if (modalErro()) {
+            <div class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+              ⚠️ {{ modalErro() }}
+            </div>
+          }
+          @if (modalInfo()) {
+            <div class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+              {{ modalInfo() }}
+            </div>
+          }
+
+          <!-- Estado: Pagamento Confirmado -->
+          @if (pagamentoAprovado()) {
+            <div class="py-6 text-center space-y-3">
+              <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl font-bold text-emerald-700">
+                ✓
+              </div>
+              <h3 class="text-lg font-extrabold text-slate-900">Assinatura ativada com sucesso!</h3>
+              <p class="text-sm text-slate-600">
+                Seu plano <strong>{{ planoSelecionadoObj().nome }} ({{ labelCicloAtual() }})</strong> já está ativo e os dias restantes anteriores foram preservados.
+              </p>
+              <p class="text-xs text-slate-500">
+                Novo Vencimento: <strong class="text-slate-900">{{ formatarData(novoVencimento() || dados()?.dataVencimento) }}</strong>
+              </p>
+              <button
+                type="button"
+                (click)="fecharModal()"
+                class="mt-4 w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer">
+                Concluir
+              </button>
+            </div>
+          } @else {
+            <!-- Abas: PIX | Cartão de Crédito -->
+            <div class="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                (click)="selecionarMetodoModal('PIX')"
+                class="rounded-lg py-2.5 text-xs font-bold transition cursor-pointer"
+                [ngClass]="metodoModal() === 'PIX' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'">
+                PIX
+              </button>
+              <button
+                type="button"
+                (click)="selecionarMetodoModal('CARTAO_CREDITO')"
+                class="rounded-lg py-2.5 text-xs font-bold transition cursor-pointer"
+                [ngClass]="metodoModal() === 'CARTAO_CREDITO' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'">
+                Cartão de Crédito
+              </button>
+            </div>
+
+            <!-- ABA PIX -->
+            @if (metodoModal() === 'PIX') {
+              @if (modalPixQr() || modalPixCopiaCola()) {
+                <div class="mt-5 space-y-4">
+                  @if (modalPixQr()) {
+                    <div class="flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <p class="mb-2 text-xs font-bold text-slate-800">Escaneie o QR Code no aplicativo do seu banco</p>
+                      <img
+                        [src]="'data:image/png;base64,' + modalPixQr()"
+                        alt="QR Code PIX"
+                        class="h-48 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-sm object-contain" />
+                    </div>
+                  }
+
+                  @if (modalPixCopiaCola()) {
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1.5">Código PIX Copia e Cola:</label>
+                      <div class="flex gap-2">
+                        <input
+                          type="text"
+                          readonly
+                          [value]="modalPixCopiaCola() || ''"
+                          class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-xs text-slate-700 focus:outline-none select-all" />
+                        <button
+                          type="button"
+                          (click)="copiarPix(modalPixCopiaCola() || undefined)"
+                          class="shrink-0 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer">
+                          {{ copiado() ? 'Copiado ✓' : 'Copiar' }}
+                        </button>
+                      </div>
+                    </div>
+                  }
+
+                  <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center text-xs text-emerald-800">
+                    Assim que o PIX for pago, seu plano será liberado automaticamente em segundos.
+                  </div>
+
+                  <button
+                    type="button"
+                    (click)="verificarPagamentoManual()"
+                    [disabled]="processandoModal()"
+                    class="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50">
+                    {{ processandoModal() ? 'Verificando...' : 'Já paguei! Atualizar meu plano' }}
+                  </button>
+                </div>
+              } @else {
+                <div class="mt-5 space-y-4">
+                  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                    <p class="font-bold text-slate-800">Pagamento instantâneo via PIX</p>
+                    <p class="mt-1">
+                      Gere o QR Code ou código Copia e Cola abaixo e pague pelo aplicativo do seu banco. A liberação do seu plano é automática.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    (click)="gerarPixNaModal()"
+                    [disabled]="processandoModal()"
+                    class="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer disabled:opacity-50">
+                    {{ processandoModal() ? 'Gerando QR Code PIX...' : 'Gerar QR Code PIX — R$ ' + formatarMoeda(valorTotalSelecionado()) }}
+                  </button>
+                </div>
+              }
+            }
+
+            <!-- ABA CARTÃO DE CRÉDITO (CHECKOUT TRANSPARENTE) -->
+            @if (metodoModal() === 'CARTAO_CREDITO') {
+              <form (ngSubmit)="confirmarCartaoNaModal()" class="mt-5 space-y-3.5">
+                @if (cicloSelecionado() !== 'MENSAL') {
+                  <div>
+                    <label class="mb-1 block text-xs font-bold text-slate-700">Parcelas</label>
+                    <select
+                      [(ngModel)]="parcelasModal"
+                      name="parcelasModal"
+                      class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900">
+                      @for (n of opcoesParcelas(); track n) {
+                        <option [ngValue]="n">
+                          {{ n }}x de R$ {{ formatarMoeda(valorTotalSelecionado() / n) }} (Total R$ {{ formatarMoeda(valorTotalSelecionado()) }})
+                        </option>
+                      }
+                    </select>
+                  </div>
+                }
+
+                <div>
+                  <label class="mb-1 block text-xs font-bold text-slate-700">Nome impresso no cartão</label>
+                  <input
+                    type="text"
+                    [(ngModel)]="cartaoForm.nomeTitular"
+                    name="nomeTitular"
+                    required
+                    placeholder="Ex.: MARIA S OLIVEIRA"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                </div>
+
+                <div>
+                  <label class="mb-1 block text-xs font-bold text-slate-700">Número do cartão</label>
+                  <input
+                    type="text"
+                    [ngModel]="cartaoForm.numeroCartao"
+                    (ngModelChange)="formatarNumeroCartao($event)"
+                    name="numeroCartao"
+                    inputmode="numeric"
+                    maxlength="19"
+                    required
+                    placeholder="0000 0000 0000 0000"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="mb-1 block text-xs font-bold text-slate-700">Validade (MM/AA)</label>
+                    <input
+                      type="text"
+                      [ngModel]="validadeCartao"
+                      (ngModelChange)="formatarValidade($event)"
+                      name="validadeCartao"
+                      inputmode="numeric"
+                      maxlength="5"
+                      required
+                      placeholder="12/30"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-xs font-bold text-slate-700">CVV</label>
+                    <input
+                      type="password"
+                      [(ngModel)]="cartaoForm.cvv"
+                      name="cvv"
+                      inputmode="numeric"
+                      maxlength="4"
+                      required
+                      placeholder="123"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                  <div class="col-span-2">
+                    <label class="mb-1 block text-xs font-bold text-slate-700">CEP do titular</label>
+                    <input
+                      type="text"
+                      [ngModel]="cartaoForm.cep"
+                      (ngModelChange)="formatarCep($event)"
+                      name="cep"
+                      inputmode="numeric"
+                      maxlength="9"
+                      required
+                      placeholder="00000-000"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-xs font-bold text-slate-700">Número</label>
+                    <input
+                      type="text"
+                      [(ngModel)]="cartaoForm.numeroEndereco"
+                      name="numeroEndereco"
+                      required
+                      placeholder="123"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+                  </div>
+                </div>
+
+                <p class="text-[11px] text-slate-500">
+                  🔒 Pagamento criptografado diretamente com o gateway. Não armazenamos os dados do seu cartão.
+                </p>
+
+                <button
+                  type="submit"
+                  [disabled]="processandoModal()"
+                  class="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer disabled:opacity-50">
+                  @if (processandoModal()) {
+                    Processando pagamento...
+                  } @else if (cicloSelecionado() !== 'MENSAL' && parcelasModal > 1) {
+                    Assinar em {{ parcelasModal }}x de R$ {{ formatarMoeda(valorTotalSelecionado() / parcelasModal) }}
+                  } @else {
+                    Confirmar Assinatura — R$ {{ formatarMoeda(valorTotalSelecionado()) }}
+                  }
+                </button>
+              </form>
+            }
+          }
+        </div>
+      </div>
+    }
   `
 })
 export class AdminAssinaturaComponent implements OnInit, OnDestroy {
@@ -764,7 +953,6 @@ export class AdminAssinaturaComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
 
   carregando = signal(false);
-  gerandoCartao = signal(false);
   copiado = signal(false);
   dados = signal<AssinaturaStatusResponse | null>(null);
   pagamentoAprovado = signal(false);
@@ -773,6 +961,35 @@ export class AdminAssinaturaComponent implements OnInit, OnDestroy {
   cicloSelecionado = signal<CicloFaturacao>('MENSAL');
   planoSelecionado = signal<PlanoId | string>('PRO');
   planos = signal<PlanoAssinatura[]>(PLANOS_PADRAO_ADMIN);
+
+  // Estado da Modal de Checkout Transparente (Asaas)
+  modalAberto = signal(false);
+  metodoModal = signal<'PIX' | 'CARTAO_CREDITO'>('PIX');
+  processandoModal = signal(false);
+  modalErro = signal<string | null>(null);
+  modalInfo = signal<string | null>(null);
+  modalPaymentId = signal<string | null>(null);
+  modalPixQr = signal<string | null>(null);
+  modalPixCopiaCola = signal<string | null>(null);
+
+  parcelasModal = 1;
+  validadeCartao = '';
+  cartaoForm: CartaoCreditoRequest = {
+    nomeTitular: '',
+    numeroCartao: '',
+    mesValidade: '',
+    anoValidade: '',
+    cvv: '',
+    cep: '',
+    numeroEndereco: ''
+  };
+
+  opcoesParcelas = computed(() => {
+    const c = this.cicloSelecionado();
+    if (c === 'ANUAL') return [1, 2, 3, 4, 5, 6, 10, 12];
+    if (c === 'SEMESTRAL') return [1, 2, 3, 4, 5, 6];
+    return [1];
+  });
 
   // Cupom de desconto
   cupomInput = signal('');
@@ -1025,9 +1242,6 @@ export class AdminAssinaturaComponent implements OnInit, OnDestroy {
             this.cicloSelecionado.set(res.beneficioAtivo.ciclo as CicloFaturacao);
           }
         }
-        if (res.podeRenovar && res.paymentId && !this.pagamentoAprovado()) {
-          this.iniciarPolling(res.paymentId);
-        }
       },
       error: (err) => {
         console.error('Erro ao carregar status da assinatura:', err);
@@ -1036,56 +1250,185 @@ export class AdminAssinaturaComponent implements OnInit, OnDestroy {
     });
   }
 
-  gerarPixParaPlano(planoId: string): void {
+  @HostListener('document:keydown.escape')
+  onEsc(): void {
+    if (this.modalAberto() && !this.processandoModal()) {
+      this.fecharModal();
+    }
+  }
+
+  abrirModalCheckout(planoId: string): void {
     this.usuarioAlterouSelecao = true;
     this.planoSelecionado.set(planoId);
-    this.carregando.set(true);
     this.erroCheckout.set(null);
+    this.modalErro.set(null);
+    this.modalInfo.set(null);
+    this.modalPixQr.set(null);
+    this.modalPixCopiaCola.set(null);
+    this.modalPaymentId.set(null);
+    this.pagamentoAprovado.set(false);
+    this.metodoModal.set('PIX');
+    this.parcelasModal = this.cicloSelecionado() === 'ANUAL' ? 12 : (this.cicloSelecionado() === 'SEMESTRAL' ? 6 : 1);
+    this.resetarCartaoForm();
+    this.pararPolling();
+    this.modalAberto.set(true);
+  }
+
+  fecharModal(): void {
+    if (this.processandoModal()) return;
+    this.pararPolling();
+    this.modalAberto.set(false);
+    this.modalErro.set(null);
+    this.modalInfo.set(null);
+  }
+
+  selecionarMetodoModal(metodo: 'PIX' | 'CARTAO_CREDITO'): void {
+    if (this.processandoModal()) return;
+    this.metodoModal.set(metodo);
+    this.modalErro.set(null);
+    this.modalInfo.set(null);
+    if (metodo === 'CARTAO_CREDITO') {
+      this.pararPolling();
+    }
+  }
+
+  gerarPixNaModal(): void {
+    const planoId = this.planoSelecionado();
+    this.processandoModal.set(true);
+    this.modalErro.set(null);
+    this.modalInfo.set(null);
     const slug = this.route.snapshot.queryParamMap.get('slug') || this.tenantService.tenant()?.slug || undefined;
     const codigoCupom = this.cupomAplicaNoCard(planoId) ? (this.cupomAplicado()?.codigo || undefined) : undefined;
 
     this.api.forcarGerarPixRenovacao(slug, planoId, this.cicloSelecionado(), codigoCupom).subscribe({
       next: (res) => {
         this.dados.set(res);
-        this.carregando.set(false);
+        this.processandoModal.set(false);
+        this.modalPaymentId.set(res.paymentId || null);
+        this.modalPixQr.set(res.pixQrCodeBase64 || null);
+        this.modalPixCopiaCola.set(res.pixCopiaCola || null);
         if (res.paymentId) {
           this.iniciarPolling(res.paymentId);
         }
-        if (typeof document !== 'undefined') {
-          setTimeout(() => {
-            document.getElementById('box-pix-checkout')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 150);
-        }
       },
       error: (err) => {
-        console.error('Erro ao gerar Pix do plano:', err);
-        this.carregando.set(false);
-        this.erroCheckout.set(err?.error?.message || err?.error?.detail || err?.error?.error || 'Não foi possível gerar o PIX para este plano/cupom.');
+        console.error('Erro ao gerar Pix Asaas:', err);
+        this.processandoModal.set(false);
+        this.modalErro.set(err?.error?.message || err?.error?.detail || err?.error?.error || 'Não foi possível gerar o PIX para este plano.');
       }
     });
   }
 
-  pagarComCartao(planoId: string): void {
-    this.usuarioAlterouSelecao = true;
-    this.planoSelecionado.set(planoId);
-    this.gerandoCartao.set(true);
-    this.erroCheckout.set(null);
+  confirmarCartaoNaModal(): void {
+    this.modalErro.set(null);
+    this.modalInfo.set(null);
+
+    const partesValidade = this.validadeCartao.split('/');
+    if (partesValidade.length !== 2 || partesValidade[0].length !== 2 || partesValidade[1].length !== 2) {
+      this.modalErro.set('Informe a validade do cartão no formato MM/AA.');
+      return;
+    }
+
+    const planoId = this.planoSelecionado();
     const slug = this.route.snapshot.queryParamMap.get('slug') || this.tenantService.tenant()?.slug || undefined;
     const codigoCupom = this.cupomAplicaNoCard(planoId) ? (this.cupomAplicado()?.codigo || undefined) : undefined;
+    const parcelas = this.cicloSelecionado() === 'MENSAL' ? 1 : this.parcelasModal;
 
-    this.api.gerarCheckoutCartaoAssinatura(slug, planoId, this.cicloSelecionado(), codigoCupom).subscribe({
+    this.processandoModal.set(true);
+    this.api.gerarCheckoutCartaoAssinatura({
+      slug,
+      plano: planoId,
+      ciclo: this.cicloSelecionado(),
+      cupom: codigoCupom,
+      parcelas,
+      cartao: {
+        nomeTitular: this.cartaoForm.nomeTitular.trim(),
+        numeroCartao: this.cartaoForm.numeroCartao.replace(/\D/g, ''),
+        mesValidade: partesValidade[0],
+        anoValidade: '20' + partesValidade[1],
+        cvv: this.cartaoForm.cvv.replace(/\D/g, ''),
+        cep: this.cartaoForm.cep.replace(/\D/g, ''),
+        numeroEndereco: this.cartaoForm.numeroEndereco.trim()
+      }
+    }).subscribe({
       next: (res) => {
-        this.gerandoCartao.set(false);
-        if (res && res.checkoutUrl && typeof window !== 'undefined') {
-          window.location.href = res.checkoutUrl;
+        this.processandoModal.set(false);
+        this.modalPaymentId.set(res.paymentId || null);
+        if (res.pago) {
+          this.pagamentoAprovado.set(true);
+          if (res.dataVencimento) {
+            this.novoVencimento.set(res.dataVencimento);
+          }
+          this.carregarStatus();
+        } else {
+          this.modalInfo.set(res.mensagem || 'Pagamento em análise. Assim que aprovado, seu plano será liberado automaticamente.');
+          if (res.paymentId) {
+            this.iniciarPolling(res.paymentId);
+          }
         }
       },
       error: (err) => {
-        console.error('Erro ao iniciar checkout por Cartão de Crédito:', err);
-        this.gerandoCartao.set(false);
-        this.erroCheckout.set(err?.error?.message || err?.error?.detail || err?.error?.error || 'Não foi possível iniciar o checkout com cartão.');
+        console.error('Erro no pagamento com cartão Asaas:', err);
+        this.processandoModal.set(false);
+        this.modalErro.set(err?.error?.message || err?.error?.detail || err?.error?.error || 'Não foi possível aprovar o cartão. Verifique os dados e tente novamente.');
       }
     });
+  }
+
+  verificarPagamentoManual(): void {
+    const payId = this.modalPaymentId() || this.dados()?.paymentId;
+    if (!payId) {
+      this.carregarStatus();
+      return;
+    }
+    this.processandoModal.set(true);
+    this.modalInfo.set(null);
+    this.api.consultarStatusPagamento(payId).subscribe({
+      next: (res) => {
+        this.processandoModal.set(false);
+        if (res.pago || res.status === 'approved') {
+          this.pagamentoAprovado.set(true);
+          this.pararPolling();
+          if (res.tenant?.dataVencimento) {
+            this.novoVencimento.set(res.tenant.dataVencimento);
+          }
+          this.carregarStatus();
+        } else {
+          this.modalInfo.set('Pagamento ainda em processamento. Assim que confirmado, seu plano será liberado automaticamente.');
+        }
+      },
+      error: () => {
+        this.processandoModal.set(false);
+      }
+    });
+  }
+
+  formatarNumeroCartao(valor: string): void {
+    const digits = (valor || '').replace(/\D/g, '').slice(0, 16);
+    this.cartaoForm.numeroCartao = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+  }
+
+  formatarValidade(valor: string): void {
+    const digits = (valor || '').replace(/\D/g, '').slice(0, 4);
+    this.validadeCartao = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+  }
+
+  formatarCep(valor: string): void {
+    const digits = (valor || '').replace(/\D/g, '').slice(0, 8);
+    this.cartaoForm.cep = digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+  }
+
+  private resetarCartaoForm(): void {
+    this.validadeCartao = '';
+    this.cartaoForm = {
+      nomeTitular: '',
+      numeroCartao: '',
+      mesValidade: '',
+      anoValidade: '',
+      cvv: '',
+      cep: '',
+      numeroEndereco: ''
+    };
   }
 
   copiarPix(codigo?: string): void {

@@ -47,7 +47,7 @@ public class TenantService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TenantResolverService tenantResolverService;
-    private final MercadoPagoService mercadoPagoService;
+    private final AsaasService asaasService;
     private final CoolifyIntegrationService coolifyIntegrationService;
     private final ProcedimentoService procedimentoService;
     private final PlanoAssinaturaService planoAssinaturaService;
@@ -164,26 +164,11 @@ public class TenantService {
         return VALOR_ADESAO_PIX;
     }
 
-    private int resolverDiasCicloPagamento(Map<String, Object> mpResponse, BigDecimal valorRef) {
-        StringBuilder descBuilder = new StringBuilder();
-        if (mpResponse != null) {
-            if (mpResponse.get("description") != null) {
-                descBuilder.append(mpResponse.get("description")).append(" ");
-            }
-            if (mpResponse.get("additional_info") instanceof Map<?, ?> addInfo) {
-                Object itemsObj = addInfo.get("items");
-                if (itemsObj instanceof java.util.List<?> items && !items.isEmpty()) {
-                    Object first = items.get(0);
-                    if (first instanceof Map<?, ?> itemMap && itemMap.get("title") != null) {
-                        descBuilder.append(itemMap.get("title"));
-                    }
-                }
-            }
-        }
-        String texto = descBuilder.toString().toUpperCase();
-        if (texto.contains("(ANUAL)")) return 365;
-        if (texto.contains("(SEMESTRAL)")) return 180;
-        if (texto.contains("(MENSAL)")) return 30;
+    private int resolverDiasCicloDescricao(String descricao, BigDecimal valorRef) {
+        String texto = descricao != null ? descricao.toUpperCase() : "";
+        if (texto.contains("(ANUAL)") || texto.contains("|ANUAL")) return 365;
+        if (texto.contains("(SEMESTRAL)") || texto.contains("|SEMESTRAL")) return 180;
+        if (texto.contains("(MENSAL)") || texto.contains("|MENSAL")) return 30;
         return calcularDiasCiclo(valorRef);
     }
 
@@ -450,7 +435,7 @@ public class TenantService {
     }
 
     /**
-     * Consulta o status do pagamento no Mercado Pago.
+     * Consulta o status do pagamento no Asaas.
      * Se aprovado, libera o acesso imediatamente e gera o token de autenticação.
      */
     @Transactional
@@ -459,130 +444,30 @@ public class TenantService {
             throw new RegraNegocioException("ID de pagamento não informado.");
         }
 
-        Map<String, Object> mpResponse = mercadoPagoService.consultarStatusPagamento(paymentId);
-        String status = (String) mpResponse.get("status");
-        boolean aprovado = "approved".equalsIgnoreCase(status);
+        AsaasService.AsaasPaymentStatus asaasStatus = asaasService.consultarStatusPagamento(paymentId);
+        boolean aprovado = asaasStatus.aprovado();
 
-        com.estetica.model.Lojista lojista = lojistaRepository.findByQualquerPaymentId(paymentId).orElse(null);
-        ClinicaTenant tenant = tenantRepository.findByQualquerPaymentId(paymentId).orElse(null);
-
-        // Fallback via external_reference (ex: pagamentos via Cartão de Crédito no Checkout Pro do Mercado Pago)
-        if (lojista == null && tenant == null && mpResponse != null && mpResponse.get("external_reference") != null) {
-            String extRef = String.valueOf(mpResponse.get("external_reference"));
-            try {
-                if (extRef.startsWith("LOJISTA-")) {
-                    Long lid = Long.parseLong(extRef.replace("LOJISTA-", "").trim());
-                    lojista = lojistaRepository.findById(lid).orElse(null);
-                } else if (extRef.startsWith("TENANT-")) {
-                    Long tid = Long.parseLong(extRef.replace("TENANT-", "").trim());
-                    tenant = tenantRepository.findById(tid).orElse(null);
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        if (tenant == null && lojista != null) {
-            tenant = tenantRepository.findBySlugIgnoreCase(lojista.getSlug()).orElse(null);
-        }
+        com.estetica.model.Lojista lojista = localizarLojistaPorAsaas(asaasStatus.paymentId(), asaasStatus.subscriptionId(), asaasStatus.externalReference());
+        ClinicaTenant tenant = localizarTenantPorAsaas(asaasStatus.paymentId(), asaasStatus.subscriptionId(), asaasStatus.externalReference(), lojista);
         if (lojista == null && tenant != null && tenant.getSlug() != null) {
             lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
         }
 
         if (tenant == null && lojista == null) {
-            log.warn("[TenantService] Lojista e Tenant não localizados para o pagamento {}", paymentId);
-            return new StatusPagamentoResponse(status != null ? status : "pending", false, null, null, null, null, null);
+            log.warn("[TenantService] Lojista e Tenant não localizados para o pagamento Asaas {}", paymentId);
+            return new StatusPagamentoResponse(asaasStatus.status(), false, null, null, null, null, null);
         }
 
-        String link = tenant != null ? tenant.getLinkPersonalizado() : (lojista != null ? lojista.getLinkPersonalizado() : null);
-        String slug = tenant != null ? tenant.getSlug() : (lojista != null ? lojista.getSlug() : null);
+        String link = tenant != null ? tenant.getLinkPersonalizado() : lojista.getLinkPersonalizado();
+        String slug = tenant != null ? tenant.getSlug() : lojista.getSlug();
 
         if (aprovado) {
-            LocalDateTime agora = LocalDateTime.now();
-            boolean ehRenovacao = (lojista != null && paymentId.equals(lojista.getRenovacaoPaymentId()))
-                    || (tenant != null && paymentId.equals(tenant.getRenovacaoPaymentId()));
-
-            boolean jaProcessado = (lojista != null && paymentId.equals(lojista.getUltimoPaymentIdAprovado()))
-                    || (tenant != null && paymentId.equals(tenant.getUltimoPaymentIdAprovado()));
-
-            if (!jaProcessado) {
-                boolean eraInativo = (tenant != null && !Boolean.TRUE.equals(tenant.getAtivo()))
-                        || (lojista != null && !Boolean.TRUE.equals(lojista.getAtivo()));
-
-                // REGRA DE CÁLCULO DE VENCIMENTO:
-                // Caso o usuário pague antes do vencimento, soma os dias do ciclo contratado (30, 180 ou 365) a partir do vencimento futuro restante.
-                LocalDateTime baseDate = agora;
-                LocalDateTime vencimentoAtual = lojista != null ? lojista.getDataVencimento() : (tenant != null ? tenant.getDataVencimento() : null);
-                if (vencimentoAtual != null && vencimentoAtual.isAfter(agora)) {
-                    baseDate = vencimentoAtual;
-                }
-                BigDecimal valorPagoMp = null;
-                if (mpResponse != null && mpResponse.get("transaction_amount") != null) {
-                    try {
-                        valorPagoMp = new BigDecimal(String.valueOf(mpResponse.get("transaction_amount")));
-                    } catch (Exception ignored) {
-                    }
-                }
-                BigDecimal valorRef = (valorPagoMp != null && valorPagoMp.compareTo(BigDecimal.ZERO) > 0)
-                        ? valorPagoMp
-                        : ((lojista != null && lojista.getValorAdesao() != null)
-                                ? lojista.getValorAdesao()
-                                : (tenant != null && tenant.getValorAdesao() != null ? tenant.getValorAdesao() : VALOR_ADESAO_PIX));
-
-                String checkoutCiclo = (lojista != null && lojista.getCheckoutCiclo() != null)
-                        ? lojista.getCheckoutCiclo()
-                        : (tenant != null ? tenant.getCheckoutCiclo() : null);
-                int diasAdicionar = (checkoutCiclo != null && !checkoutCiclo.isBlank())
-                        ? diasDoCiclo(checkoutCiclo)
-                        : resolverDiasCicloPagamento(mpResponse, valorRef);
-                int mesesConsumidos = diasAdicionar >= 360 ? 12 : (diasAdicionar >= 175 ? 6 : 1);
-                LocalDateTime novaDataVencimento = baseDate.plusDays(diasAdicionar);
-
-                processarBeneficioPosPagamento(lojista, tenant, agora, valorRef, mesesConsumidos);
-                limparCheckoutSnapshot(lojista, tenant);
-
-                if (tenant != null) {
-                    log.info("[TenantService] Pagamento {} aprovado para a loja: {}. Nova data de vencimento: {}", paymentId, tenant.getNomeEmpresa(), novaDataVencimento);
-                    tenant.setAtivo(true);
-                    tenant.setStatusPagamento("APROVADO");
-                    tenant.setDataPagamento(agora);
-                    tenant.setDataVencimento(novaDataVencimento);
-                    tenant.setUltimoPaymentIdAprovado(paymentId);
-                    if (ehRenovacao) {
-                        tenant.setRenovacaoPaymentId(null);
-                        tenant.setRenovacaoPixCopiaCola(null);
-                        tenant.setRenovacaoPixQrCodeBase64(null);
-                        tenant.setRenovacaoCriadaEm(null);
-                    }
-                    tenant = tenantRepository.save(tenant);
-
-                    if (eraInativo && categoriaRepository.findByTenantIdOrderByOrdemExibicaoAsc(tenant.getId()).isEmpty()) {
-                        com.estetica.model.SetorAtuacao setorAtivo = tenant.getSetor() != null ? tenant.getSetor() : com.estetica.model.SetorAtuacao.CLINICA_ESTETICA;
-                        procedimentoService.inicializarCategoriasPadraoParaTenant(tenant, setorAtivo);
-                    }
-                }
-
-                if (lojista != null) {
-                    log.info("[TenantService] Pagamento {} aprovado para o lojista: {}. Nova data de vencimento: {}", paymentId, lojista.getNomeEmpresa(), novaDataVencimento);
-                    lojista.setAtivo(true);
-                    lojista.setStatusPagamento("APROVADO");
-                    lojista.setDataPagamento(agora);
-                    lojista.setDataVencimento(novaDataVencimento);
-                    lojista.setUltimoPaymentIdAprovado(paymentId);
-                    if (ehRenovacao) {
-                        lojista.setRenovacaoPaymentId(null);
-                        lojista.setRenovacaoPixCopiaCola(null);
-                        lojista.setRenovacaoPixQrCodeBase64(null);
-                        lojista.setRenovacaoCriadaEm(null);
-                    }
-                    lojista = lojistaRepository.save(lojista);
-                }
-
-                // Provisiona subdomínio somente após confirmação real do pagamento PIX
-                if (eraInativo && slug != null) {
-                    coolifyIntegrationService.adicionarDominioLojista(slug);
-                }
-            } else {
-                log.debug("[TenantService] Pagamento {} já havia sido creditado anteriormente (idempotência).", paymentId);
+            efetivarPagamentoAprovado(lojista, tenant, asaasStatus.paymentId(), asaasStatus.valor(), null, asaasStatus.description());
+            if (tenant != null) {
+                tenant = tenantRepository.findById(tenant.getId()).orElse(tenant);
+            }
+            if (lojista != null) {
+                lojista = lojistaRepository.findById(lojista.getId()).orElse(lojista);
             }
 
             String token = null;
@@ -618,7 +503,7 @@ public class TenantService {
         }
 
         return new StatusPagamentoResponse(
-                status != null ? status : "pending",
+                asaasStatus.status(),
                 false,
                 null,
                 link,
@@ -626,6 +511,192 @@ public class TenantService {
                 tenant != null ? toPublicDTO(tenant) : null,
                 adminDTO
         );
+    }
+
+    /**
+     * Webhook oficial do Asaas (POST /api/v1/onboarding/webhook-asaas).
+     * Isolado por externalReference (AGENDOOU|...) para conviver com outros sistemas na mesma conta Asaas.
+     */
+    @Transactional
+    public boolean processarWebhookAsaas(String tokenHeader, AsaasWebhookPayload payload) {
+        if (!asaasService.isWebhookTokenValido(tokenHeader)) {
+            throw new RegraNegocioException("Token de autenticação do webhook Asaas inválido.");
+        }
+        if (payload == null || payload.event() == null || payload.payment() == null) {
+            return false;
+        }
+
+        AsaasWebhookPayment pay = payload.payment();
+        String extRef = pay.externalReference();
+        // Ignora eventos de outros sistemas que compartilham a conta Asaas (ex: FreelaConnect FC|...)
+        if (extRef != null && !extRef.isBlank()
+                && !extRef.startsWith("AGENDOOU|")
+                && !extRef.startsWith("LOJISTA-")
+                && !extRef.startsWith("TENANT-")) {
+            return false;
+        }
+
+        com.estetica.model.Lojista lojista = localizarLojistaPorAsaas(pay.id(), pay.subscription(), extRef);
+        ClinicaTenant tenant = localizarTenantPorAsaas(pay.id(), pay.subscription(), extRef, lojista);
+        if (lojista == null && tenant != null && tenant.getSlug() != null) {
+            lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
+        }
+
+        if (lojista == null && tenant == null) {
+            log.info("[ASAAS WEBHOOK] Evento {} ignorado (cobrança {} não pertence ao Agendoou).", payload.event(), pay.id());
+            return false;
+        }
+
+        String evento = payload.event().toUpperCase();
+        if ("PAYMENT_CONFIRMED".equals(evento) || "PAYMENT_RECEIVED".equals(evento)) {
+            efetivarPagamentoAprovado(lojista, tenant, pay.id(), pay.value(), null,
+                    (pay.description() != null ? pay.description() : "") + " " + (extRef != null ? extRef : ""));
+            return true;
+        }
+
+        log.info("[ASAAS WEBHOOK] Evento informativo {} registrado para pagamento {} (lojista={}).",
+                evento, pay.id(), lojista != null ? lojista.getSlug() : tenant.getSlug());
+        return true;
+    }
+
+    private com.estetica.model.Lojista localizarLojistaPorAsaas(String paymentId, String subscriptionId, String extRef) {
+        if (paymentId != null && !paymentId.isBlank()) {
+            var opt = lojistaRepository.findByQualquerPaymentId(paymentId);
+            if (opt.isPresent()) return opt.get();
+        }
+        if (subscriptionId != null && !subscriptionId.isBlank()) {
+            var opt = lojistaRepository.findByQualquerPaymentId(subscriptionId);
+            if (opt.isPresent()) return opt.get();
+        }
+        if (extRef != null && !extRef.isBlank()) {
+            String target = extRef.startsWith("AGENDOOU|") ? extRef.split("\\|")[1] : extRef;
+            try {
+                if (target.startsWith("LOJISTA-")) {
+                    Long lid = Long.parseLong(target.replace("LOJISTA-", "").trim());
+                    return lojistaRepository.findById(lid).orElse(null);
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private ClinicaTenant localizarTenantPorAsaas(String paymentId, String subscriptionId, String extRef, com.estetica.model.Lojista lojista) {
+        if (lojista != null && lojista.getSlug() != null) {
+            var opt = tenantRepository.findBySlugIgnoreCase(lojista.getSlug());
+            if (opt.isPresent()) return opt.get();
+        }
+        if (paymentId != null && !paymentId.isBlank()) {
+            var opt = tenantRepository.findByQualquerPaymentId(paymentId);
+            if (opt.isPresent()) return opt.get();
+        }
+        if (subscriptionId != null && !subscriptionId.isBlank()) {
+            var opt = tenantRepository.findByQualquerPaymentId(subscriptionId);
+            if (opt.isPresent()) return opt.get();
+        }
+        if (extRef != null && !extRef.isBlank()) {
+            String target = extRef.startsWith("AGENDOOU|") ? extRef.split("\\|")[1] : extRef;
+            try {
+                if (target.startsWith("TENANT-")) {
+                    Long tid = Long.parseLong(target.replace("TENANT-", "").trim());
+                    return tenantRepository.findById(tid).orElse(null);
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private LocalDateTime efetivarPagamentoAprovado(
+            com.estetica.model.Lojista lojista,
+            ClinicaTenant tenant,
+            String paymentId,
+            BigDecimal valorPago,
+            String cicloExplicito,
+            String descricaoRef) {
+        LocalDateTime agora = LocalDateTime.now();
+        boolean ehRenovacao = (lojista != null && paymentId != null && paymentId.equals(lojista.getRenovacaoPaymentId()))
+                || (tenant != null && paymentId != null && paymentId.equals(tenant.getRenovacaoPaymentId()));
+
+        boolean jaProcessado = (lojista != null && paymentId != null && paymentId.equals(lojista.getUltimoPaymentIdAprovado()))
+                || (tenant != null && paymentId != null && paymentId.equals(tenant.getUltimoPaymentIdAprovado()));
+
+        if (jaProcessado) {
+            log.debug("[TenantService] Pagamento {} já havia sido creditado anteriormente (idempotência).", paymentId);
+            return lojista != null ? lojista.getDataVencimento() : (tenant != null ? tenant.getDataVencimento() : agora.plusDays(30));
+        }
+
+        boolean eraInativo = (tenant != null && !Boolean.TRUE.equals(tenant.getAtivo()))
+                || (lojista != null && !Boolean.TRUE.equals(lojista.getAtivo()));
+
+        LocalDateTime baseDate = agora;
+        LocalDateTime vencimentoAtual = lojista != null ? lojista.getDataVencimento() : (tenant != null ? tenant.getDataVencimento() : null);
+        if (vencimentoAtual != null && vencimentoAtual.isAfter(agora)) {
+            baseDate = vencimentoAtual;
+        }
+
+        BigDecimal valorRef = (valorPago != null && valorPago.compareTo(BigDecimal.ZERO) > 0)
+                ? valorPago
+                : ((lojista != null && lojista.getValorAdesao() != null)
+                        ? lojista.getValorAdesao()
+                        : (tenant != null && tenant.getValorAdesao() != null ? tenant.getValorAdesao() : VALOR_ADESAO_PIX));
+
+        String checkoutCiclo = cicloExplicito != null && !cicloExplicito.isBlank()
+                ? cicloExplicito
+                : ((lojista != null && lojista.getCheckoutCiclo() != null)
+                        ? lojista.getCheckoutCiclo()
+                        : (tenant != null ? tenant.getCheckoutCiclo() : null));
+        int diasAdicionar = (checkoutCiclo != null && !checkoutCiclo.isBlank())
+                ? diasDoCiclo(checkoutCiclo)
+                : resolverDiasCicloDescricao(descricaoRef, valorRef);
+        int mesesConsumidos = diasAdicionar >= 360 ? 12 : (diasAdicionar >= 175 ? 6 : 1);
+        LocalDateTime novaDataVencimento = baseDate.plusDays(diasAdicionar);
+
+        processarBeneficioPosPagamento(lojista, tenant, agora, valorRef, mesesConsumidos);
+        limparCheckoutSnapshot(lojista, tenant);
+
+        String slug = tenant != null ? tenant.getSlug() : (lojista != null ? lojista.getSlug() : null);
+
+        if (tenant != null) {
+            log.info("[TenantService] Pagamento Asaas {} aprovado para a loja: {}. Novo vencimento: {}", paymentId, tenant.getNomeEmpresa(), novaDataVencimento);
+            tenant.setAtivo(true);
+            tenant.setStatusPagamento("APROVADO");
+            tenant.setDataPagamento(agora);
+            tenant.setDataVencimento(novaDataVencimento);
+            tenant.setUltimoPaymentIdAprovado(paymentId);
+            if (ehRenovacao) {
+                tenant.setRenovacaoPaymentId(null);
+                tenant.setRenovacaoPixCopiaCola(null);
+                tenant.setRenovacaoPixQrCodeBase64(null);
+                tenant.setRenovacaoCriadaEm(null);
+            }
+            tenant = tenantRepository.save(tenant);
+
+            if (eraInativo && categoriaRepository.findByTenantIdOrderByOrdemExibicaoAsc(tenant.getId()).isEmpty()) {
+                com.estetica.model.SetorAtuacao setorAtivo = tenant.getSetor() != null ? tenant.getSetor() : com.estetica.model.SetorAtuacao.CLINICA_ESTETICA;
+                procedimentoService.inicializarCategoriasPadraoParaTenant(tenant, setorAtivo);
+            }
+        }
+
+        if (lojista != null) {
+            log.info("[TenantService] Pagamento Asaas {} aprovado para o lojista: {}. Novo vencimento: {}", paymentId, lojista.getNomeEmpresa(), novaDataVencimento);
+            lojista.setAtivo(true);
+            lojista.setStatusPagamento("APROVADO");
+            lojista.setDataPagamento(agora);
+            lojista.setDataVencimento(novaDataVencimento);
+            lojista.setUltimoPaymentIdAprovado(paymentId);
+            if (ehRenovacao) {
+                lojista.setRenovacaoPaymentId(null);
+                lojista.setRenovacaoPixCopiaCola(null);
+                lojista.setRenovacaoPixQrCodeBase64(null);
+                lojista.setRenovacaoCriadaEm(null);
+            }
+            lojistaRepository.save(lojista);
+        }
+
+        if (eraInativo && slug != null) {
+            coolifyIntegrationService.adicionarDominioLojista(slug);
+        }
+
+        return novaDataVencimento;
     }
 
     @Transactional(readOnly = true)
@@ -1277,71 +1348,21 @@ public class TenantService {
         String pixCopiaCola = null;
         String pixQrCodeBase64 = null;
 
-        // Quando faltar 5 dias para o vencimento (ou se já estiver vencida), gera o PIX automaticamente
-        if (podeRenovar) {
-            boolean reutilizar = lojista != null
-                    && lojista.getRenovacaoPaymentId() != null
-                    && lojista.getRenovacaoCriadaEm() != null
-                    && lojista.getRenovacaoCriadaEm().isAfter(agora.minusMinutes(25))
-                    && lojista.getRenovacaoPixQrCodeBase64() != null;
-
-            if (reutilizar) {
-                paymentId = lojista.getRenovacaoPaymentId();
-                pixCopiaCola = lojista.getRenovacaoPixCopiaCola();
-                pixQrCodeBase64 = lojista.getRenovacaoPixQrCodeBase64();
-                BigDecimal checkoutVal = lojista.getCheckoutValorFinal() != null
-                        ? lojista.getCheckoutValorFinal()
-                        : (tenant != null ? tenant.getCheckoutValorFinal() : null);
-                if (checkoutVal != null && checkoutVal.compareTo(BigDecimal.ZERO) > 0) {
-                    valorAtivo = checkoutVal;
-                }
-            } else {
-                try {
-                    BigDecimal valor = valorAtivo;
-                    if (beneficioAtivo != null) {
-                        gravarCheckoutSnapshot(
-                                lojista, tenant, beneficioAtivo.planoCodigo(), beneficioAtivo.ciclo(),
-                                "BENEFICIO_ATIVO", beneficioAtivo.codigo(), beneficioAtivo.descricao(),
-                                null, null, beneficioAtivo.valorOriginal(), valor, beneficioAtivo.mesesTotais()
-                        );
-                    } else {
-                        limparCheckoutSnapshot(lojista, tenant);
-                    }
-
-                    Map<String, Object> mp = mercadoPagoService.criarPagamentoPix(
-                            tenant,
-                            lojista,
-                            valor,
-                            "Assinatura Agendoou - " + nomeEmpresa
-                    );
-
-                    if (mp != null) {
-                        paymentId = String.valueOf(mp.get("id"));
-                        Map<String, Object> poi = (Map<String, Object>) mp.get("point_of_interaction");
-                        if (poi != null && poi.get("transaction_data") != null) {
-                            Map<String, Object> td = (Map<String, Object>) poi.get("transaction_data");
-                            pixCopiaCola = (String) td.get("qr_code");
-                            pixQrCodeBase64 = (String) td.get("qr_code_base64");
-                        }
-
-                        if (lojista != null) {
-                            lojista.setRenovacaoPaymentId(paymentId);
-                            lojista.setRenovacaoPixCopiaCola(pixCopiaCola);
-                            lojista.setRenovacaoPixQrCodeBase64(pixQrCodeBase64);
-                            lojista.setRenovacaoCriadaEm(agora);
-                            lojistaRepository.save(lojista);
-                        }
-                        if (tenant != null) {
-                            tenant.setRenovacaoPaymentId(paymentId);
-                            tenant.setRenovacaoPixCopiaCola(pixCopiaCola);
-                            tenant.setRenovacaoPixQrCodeBase64(pixQrCodeBase64);
-                            tenant.setRenovacaoCriadaEm(agora);
-                            tenantRepository.save(tenant);
-                        }
-                    }
-                } catch (Exception ex) {
-                    log.error("[TenantService] Erro ao gerar Pix de renovação automático: {}", ex.getMessage(), ex);
-                }
+        // Reutiliza PIX pendente recente (últimos 25 min), sem criar cobranças automáticas no Asaas apenas ao abrir a página
+        if (podeRenovar
+                && lojista != null
+                && lojista.getRenovacaoPaymentId() != null
+                && lojista.getRenovacaoCriadaEm() != null
+                && lojista.getRenovacaoCriadaEm().isAfter(agora.minusMinutes(25))
+                && lojista.getRenovacaoPixQrCodeBase64() != null) {
+            paymentId = lojista.getRenovacaoPaymentId();
+            pixCopiaCola = lojista.getRenovacaoPixCopiaCola();
+            pixQrCodeBase64 = lojista.getRenovacaoPixQrCodeBase64();
+            BigDecimal checkoutVal = lojista.getCheckoutValorFinal() != null
+                    ? lojista.getCheckoutValorFinal()
+                    : (tenant != null ? tenant.getCheckoutValorFinal() : null);
+            if (checkoutVal != null && checkoutVal.compareTo(BigDecimal.ZERO) > 0) {
+                valorAtivo = checkoutVal;
             }
         }
 
@@ -1419,27 +1440,32 @@ public class TenantService {
             String cicloNorm = PlanoAssinaturaService.normalizarCiclo(cicloParam);
             String labelPlano = planoNorm + " (" + cicloNorm + ")"
                     + (cupomParam != null && !cupomParam.isBlank() ? " [CUPOM " + cupomParam.trim().toUpperCase() + "]" : "");
+            String alvoId = lojista != null ? ("LOJISTA-" + lojista.getId()) : (tenant != null ? ("TENANT-" + tenant.getId()) : "CLIENTE");
+            String extRef = "AGENDOOU|" + alvoId + "|" + planoNorm + "|" + cicloNorm;
 
-            Map<String, Object> mp = mercadoPagoService.criarPagamentoPix(
+            AsaasService.AsaasCheckoutResult asaas = asaasService.criarCobrancaAssinatura(
                     tenant,
                     lojista,
                     valor,
-                    "Assinatura Agendoou Plano " + labelPlano + " - " + nomeEmpresa
+                    cicloNorm,
+                    "PIX",
+                    1,
+                    "Assinatura Agendoou Plano " + labelPlano + " - " + nomeEmpresa,
+                    extRef,
+                    null,
+                    null
             );
 
-            if (mp != null) {
-                String paymentId = String.valueOf(mp.get("id"));
-                String pixCopiaCola = null;
-                String pixQrCodeBase64 = null;
-                Map<String, Object> poi = (Map<String, Object>) mp.get("point_of_interaction");
-                if (poi != null && poi.get("transaction_data") != null) {
-                    Map<String, Object> td = (Map<String, Object>) poi.get("transaction_data");
-                    pixCopiaCola = (String) td.get("qr_code");
-                    pixQrCodeBase64 = (String) td.get("qr_code_base64");
-                }
+            if (asaas != null && asaas.paymentId() != null) {
+                String paymentId = asaas.paymentId();
+                String pixCopiaCola = asaas.pixCopiaCola();
+                String pixQrCodeBase64 = asaas.pixQrCodeBase64();
 
                 if (lojista != null) {
                     lojista.setRenovacaoPaymentId(paymentId);
+                    if (asaas.subscriptionId() != null) {
+                        lojista.setAsaasSubscriptionId(asaas.subscriptionId());
+                    }
                     lojista.setRenovacaoPixCopiaCola(pixCopiaCola);
                     lojista.setRenovacaoPixQrCodeBase64(pixQrCodeBase64);
                     lojista.setRenovacaoCriadaEm(agora);
@@ -1447,6 +1473,9 @@ public class TenantService {
                 }
                 if (tenant != null) {
                     tenant.setRenovacaoPaymentId(paymentId);
+                    if (asaas.subscriptionId() != null) {
+                        tenant.setAsaasSubscriptionId(asaas.subscriptionId());
+                    }
                     tenant.setRenovacaoPixCopiaCola(pixCopiaCola);
                     tenant.setRenovacaoPixQrCodeBase64(pixQrCodeBase64);
                     tenant.setRenovacaoCriadaEm(agora);
@@ -1477,25 +1506,25 @@ public class TenantService {
         } catch (RegraNegocioException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.error("[TenantService] Erro ao forçar geração de Pix de renovação: {}", ex.getMessage(), ex);
+            log.error("[TenantService] Erro ao gerar Pix de assinatura no Asaas: {}", ex.getMessage(), ex);
+            throw new RegraNegocioException("Não foi possível gerar o PIX no momento: " + ex.getMessage());
         }
 
         return obterStatusAssinatura(slugParam);
     }
 
     @Transactional
-    public Map<String, Object> gerarCheckoutCartaoAssinatura(String slugParam, String planoParam, String cicloParam) {
-        return gerarCheckoutCartaoAssinatura(slugParam, planoParam, cicloParam, null);
-    }
+    public CheckoutCartaoResponse pagarComCartaoTransparente(CheckoutCartaoRequest request, String remoteIp) {
+        if (request == null) {
+            throw new RegraNegocioException("Dados do pagamento não informados.");
+        }
 
-    @Transactional
-    public Map<String, Object> gerarCheckoutCartaoAssinatura(String slugParam, String planoParam, String cicloParam, String cupomParam) {
         ClinicaTenant tenant = null;
         com.estetica.model.Lojista lojista = null;
 
-        if (slugParam != null && !slugParam.isBlank()) {
-            lojista = lojistaRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
-            tenant = tenantRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
+        if (request.slug() != null && !request.slug().isBlank()) {
+            lojista = lojistaRepository.findBySlugIgnoreCase(request.slug().trim()).orElse(null);
+            tenant = tenantRepository.findBySlugIgnoreCase(request.slug().trim()).orElse(null);
         }
 
         if (lojista == null) {
@@ -1517,30 +1546,69 @@ public class TenantService {
         }
 
         if (lojista == null && tenant == null) {
-            throw new RegraNegocioException("Estabelecimento não encontrado para gerar pagamento por cartão.");
+            throw new RegraNegocioException("Estabelecimento não encontrado para processar a assinatura.");
         }
 
-        BigDecimal valor = resolverCheckoutParaPlanoCicloCupom(lojista, tenant, planoParam, cicloParam, cupomParam);
+        String planoNorm = PlanoAssinaturaService.normalizarCodigo(request.plano());
+        String cicloNorm = PlanoAssinaturaService.normalizarCiclo(request.ciclo());
+        BigDecimal valor = resolverCheckoutParaPlanoCicloCupom(lojista, tenant, planoNorm, cicloNorm, request.cupom());
+        if (lojista != null) lojistaRepository.save(lojista);
+        if (tenant != null) tenantRepository.save(tenant);
+
+        int maxParcelas = "ANUAL".equals(cicloNorm) ? 12 : ("SEMESTRAL".equals(cicloNorm) ? 6 : 1);
+        int parcelas = request.parcelas() != null ? Math.min(maxParcelas, Math.max(1, request.parcelas())) : 1;
+        BigDecimal valorParcela = valor.divide(BigDecimal.valueOf(parcelas), 2, java.math.RoundingMode.HALF_UP);
+
+        String nomeEmpresa = lojista != null ? lojista.getNomeEmpresa() : tenant.getNomeEmpresa();
+        String labelPlano = planoNorm + " (" + cicloNorm + ")"
+                + (request.cupom() != null && !request.cupom().isBlank() ? " [CUPOM " + request.cupom().trim().toUpperCase() + "]" : "");
+        String alvoId = lojista != null ? ("LOJISTA-" + lojista.getId()) : ("TENANT-" + tenant.getId());
+        String extRef = "AGENDOOU|" + alvoId + "|" + planoNorm + "|" + cicloNorm;
+
+        AsaasService.AsaasCheckoutResult asaas = asaasService.criarCobrancaAssinatura(
+                tenant,
+                lojista,
+                valor,
+                cicloNorm,
+                "CARTAO_CREDITO",
+                parcelas,
+                "Assinatura Agendoou Plano " + labelPlano + " - " + nomeEmpresa,
+                extRef,
+                request.cartao(),
+                remoteIp
+        );
+
+        LocalDateTime agora = LocalDateTime.now();
         if (lojista != null) {
+            lojista.setRenovacaoPaymentId(asaas.paymentId());
+            if (asaas.subscriptionId() != null) lojista.setAsaasSubscriptionId(asaas.subscriptionId());
+            lojista.setRenovacaoCriadaEm(agora);
             lojistaRepository.save(lojista);
         }
         if (tenant != null) {
+            tenant.setRenovacaoPaymentId(asaas.paymentId());
+            if (asaas.subscriptionId() != null) tenant.setAsaasSubscriptionId(asaas.subscriptionId());
+            tenant.setRenovacaoCriadaEm(agora);
             tenantRepository.save(tenant);
         }
 
-        String nomeEmpresa = lojista != null ? lojista.getNomeEmpresa() : tenant.getNomeEmpresa();
-        String slug = lojista != null ? lojista.getSlug() : tenant.getSlug();
-        String labelPlano = PlanoAssinaturaService.normalizarCodigo(planoParam)
-                + " (" + PlanoAssinaturaService.normalizarCiclo(cicloParam) + ")"
-                + (cupomParam != null && !cupomParam.isBlank() ? " [CUPOM " + cupomParam.trim().toUpperCase() + "]" : "");
-        String titulo = "Assinatura Agendoou Plano " + labelPlano + " - " + nomeEmpresa;
-        String urlRetorno = "https://" + slug + ".agendoousistemas.com.br/admin/assinatura";
+        LocalDateTime novoVenc = lojista != null ? lojista.getDataVencimento() : tenant.getDataVencimento();
+        if (asaas.pagamentoConfirmado()) {
+            novoVenc = efetivarPagamentoAprovado(lojista, tenant, asaas.paymentId(), valor, cicloNorm, extRef);
+        }
 
-        Map<String, Object> pref = mercadoPagoService.criarPreferenciaCheckoutCartao(tenant, lojista, valor, titulo, urlRetorno);
-        return Map.of(
-                "preferenceId", pref.get("id") != null ? String.valueOf(pref.get("id")) : "",
-                "checkoutUrl", pref.get("init_point") != null ? String.valueOf(pref.get("init_point")) : "",
-                "valor", valor
+        return new CheckoutCartaoResponse(
+                asaas.paymentId(),
+                asaas.subscriptionId(),
+                asaas.pagamentoConfirmado() ? "PAGO_CONFIRMADO" : "AGUARDANDO_CONFIRMACAO",
+                asaas.pagamentoConfirmado(),
+                valor,
+                parcelas,
+                valorParcela,
+                novoVenc,
+                asaas.pagamentoConfirmado()
+                        ? "Assinatura aprovada e ativada com sucesso!"
+                        : "Pagamento enviado para confirmação da operadora. Assim que aprovado, seu plano será liberado automaticamente."
         );
     }
 }
