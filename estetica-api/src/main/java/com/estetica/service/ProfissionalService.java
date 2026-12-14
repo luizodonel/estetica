@@ -31,6 +31,7 @@ public class ProfissionalService {
     private final ProcedimentoRepository procedimentoRepository;
     private final PasswordEncoder passwordEncoder;
     private final TenantResolverService tenantResolverService;
+    private final com.estetica.repository.LojistaRepository lojistaRepository;
 
     @Transactional(readOnly = true)
     public List<ProfissionalDTO> listarTodos() {
@@ -93,6 +94,7 @@ public class ProfissionalService {
 
         ClinicaTenant adminTenant = tenantResolverService.getTenantDoUsuarioAutenticado();
         Long tenantId = adminTenant != null ? adminTenant.getId() : null;
+        validarLimiteProfissionaisDoPlano(adminTenant);
 
         boolean telExiste = (tenantId != null)
                 ? usuarioRepository.existsByTenantIdAndTelefoneWhatsApp(tenantId, cleanPhone)
@@ -203,11 +205,9 @@ public class ProfissionalService {
         Profissional prof = profissionalRepository.findById(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Profissional não encontrado com ID: " + id));
 
+        tenantResolverService.validarPertenceAoTenantAtual(prof.getTenant(),
+                "Acesso negado: Este especialista pertence a outro estabelecimento parceiro.");
         ClinicaTenant adminTenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-        if (adminTenant != null && prof.getTenant() != null && !prof.getTenant().getId().equals(adminTenant.getId())) {
-            throw new RegraNegocioException(
-                    "Acesso negado: Este especialista pertence a outro estabelecimento parceiro.");
-        }
 
         prof.setNome(request.nome().trim());
         prof.setEspecialidade(request.especialidade());
@@ -273,12 +273,49 @@ public class ProfissionalService {
         tenantResolverService.validarPertenceAoTenantAtual(prof.getTenant(),
                 "Acesso negado: Este especialista pertence a outro estabelecimento.");
         boolean novoStatus = !Boolean.TRUE.equals(prof.getAtivo());
+        if (novoStatus) {
+            validarLimiteProfissionaisDoPlano(prof.getTenant());
+        }
         prof.setAtivo(novoStatus);
         if (prof.getUsuario() != null) {
             prof.getUsuario().setAtivo(novoStatus);
             usuarioRepository.save(prof.getUsuario());
         }
         profissionalRepository.save(prof);
+    }
+
+    private void validarLimiteProfissionaisDoPlano(ClinicaTenant tenant) {
+        if (tenant == null || tenant.getId() == null) return;
+        String slug = tenant.getSlug();
+        if ("agendoou".equalsIgnoreCase(slug) || "estetica".equalsIgnoreCase(slug)) return;
+
+        com.estetica.model.Lojista lojista = (slug != null)
+                ? lojistaRepository.findBySlugIgnoreCase(slug).orElse(null)
+                : null;
+
+        String planoAtual = (lojista != null && lojista.getPlanoContratado() != null)
+                ? lojista.getPlanoContratado()
+                : tenant.getPlanoContratado();
+
+        if (planoAtual == null || planoAtual.isBlank()) {
+            planoAtual = "PRO";
+        }
+
+        int limite = PlanoAssinaturaService.obterLimiteProfissionais(planoAtual);
+        if (limite == Integer.MAX_VALUE) return;
+
+        long ativosAtuais = profissionalRepository.countByTenantIdAndAtivoTrue(tenant.getId());
+        if (ativosAtuais >= limite) {
+            String nomePlano = switch (PlanoAssinaturaService.normalizarCodigo(planoAtual)) {
+                case "STARTER" -> "Studio / Starter";
+                case "PRO" -> "Clínica Pro";
+                default -> planoAtual;
+            };
+            throw new RegraNegocioException(
+                    "Limite de profissionais do plano " + nomePlano + " atingido (" + limite + " ativos). " +
+                    "Faça upgrade na aba Assinatura para cadastrar mais especialistas."
+            );
+        }
     }
 
     private ProfissionalDTO toDTO(Profissional p) {

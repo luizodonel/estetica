@@ -1,5 +1,6 @@
 package com.estetica.exception;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -21,7 +23,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleNotFound(RecursoNaoEncontradoException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         problem.setTitle("Recurso Não Encontrado");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/recurso-nao-encontrado"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/recurso-nao-encontrado"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -30,7 +32,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleHorarioIndisponivel(HorarioIndisponivelException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Conflito de Horário / Double-Booking");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/horario-indisponivel"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/horario-indisponivel"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -39,7 +41,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleRegraNegocio(RegraNegocioException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         problem.setTitle("Regra de Negócio Violada");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/regra-de-negocio"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/regra-de-negocio"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -48,7 +50,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handlePagamentoPendente(PagamentoPendenteException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, ex.getMessage());
         problem.setTitle("Pagamento PIX Pendente");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/pagamento-pendente"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/pagamento-pendente"));
         problem.setProperty("paymentId", ex.getPaymentId());
         problem.setProperty("pixCopiaCola", ex.getPixCopiaCola());
         problem.setProperty("pixQrCodeBase64", ex.getPixQrCodeBase64());
@@ -62,7 +64,7 @@ public class GlobalExceptionHandler {
         String msg = (ex.getMessage() != null && !ex.getMessage().isBlank()) ? ex.getMessage() : "Login ou usuário inválido.";
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, msg);
         problem.setTitle("Autenticação Falhou");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/unauthorized"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/unauthorized"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -71,7 +73,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Você não tem permissão para acessar este recurso.");
         problem.setTitle("Acesso Negado");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/forbidden"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/forbidden"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -80,7 +82,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, "Erros de validação nos campos informados.");
         problem.setTitle("Dados Inválidos");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/validacao"));
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/validacao"));
         problem.setProperty("timestamp", Instant.now());
 
         Map<String, String> fieldErrors = new HashMap<>();
@@ -93,10 +95,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneral(Exception ex) {
+        log.error("Erro interno inesperado no servidor", ex);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Ocorreu um erro interno inesperado no servidor.");
         problem.setTitle("Erro Interno do Servidor");
-        problem.setType(URI.create("https://clinicaestetica.com/erros/erro-interno"));
-        problem.setProperty("detalheTecnico", ex.getMessage());
+        problem.setType(URI.create("https://agendoousistemas.com.br/erros/erro-interno"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }

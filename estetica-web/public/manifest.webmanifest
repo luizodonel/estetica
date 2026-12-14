@@ -1,0 +1,26 @@
+{
+  "name": "Agendoou — Agendamento Online & Gestão",
+  "short_name": "Agendoou",
+  "description": "Plataforma de agendamento online 24h e gestão inteligente para clínicas, salões, barbearias e serviços.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fbf9f6",
+  "theme_color": "#e11d48",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/logo-agendoou.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo-agendoou.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

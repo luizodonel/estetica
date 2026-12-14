@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 @Component
+@org.springframework.context.annotation.Profile("!test")
 @RequiredArgsConstructor
 @Slf4j
 public class DataInitializer implements CommandLineRunner {
@@ -49,10 +50,6 @@ public class DataInitializer implements CommandLineRunner {
 
             // Remove bloqueio automático padrão de almoço (12:00 às 13:00) que impedia agendamentos entre 11:30 e 13:00
             jdbcTemplate.execute("UPDATE tb_horario_trabalho SET inicio_intervalo = NULL, fim_intervalo = NULL WHERE inicio_intervalo = '12:00:00' AND fim_intervalo = '13:00:00'");
-            jdbcTemplate.execute("UPDATE tb_usuario SET primeiro_acesso = false WHERE role = 'ROLE_PROFISSIONAL' AND primeiro_acesso = true");
-            org.springframework.security.crypto.password.PasswordEncoder encoder = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
-            String hash123456 = encoder.encode("123456");
-            jdbcTemplate.update("UPDATE tb_usuario SET senha_hash = ? WHERE role = 'ROLE_PROFISSIONAL' AND (senha_hash IS NULL OR senha_hash = '' OR senha_hash = 'SEM_LOGIN')", hash123456);
 
             // Remove restrições únicas globais legadas em tb_usuario (email, login e telefone de clientes podem repetir para familiares)
             jdbcTemplate.execute("ALTER TABLE IF EXISTS tb_usuario DROP CONSTRAINT IF EXISTS uk_spmnyb4dsul95fjmr5kmdmvub");

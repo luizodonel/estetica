@@ -89,5 +89,18 @@ public class AuthController {
         authService.alterarSenhaAutenticado(principal, request.novaSenha());
         return ResponseEntity.ok(java.util.Map.of("message", "Senha atualizada com sucesso!"));
     }
+
+    @PostMapping("/esqueci-senha")
+    @Operation(summary = "Solicita código OTP de 6 dígitos via WhatsApp para recuperação de senha")
+    public ResponseEntity<EsqueciSenhaResponse> esqueciSenha(@Valid @RequestBody EsqueciSenhaRequest request) {
+        return ResponseEntity.ok(authService.solicitarRecuperacaoSenha(request));
+    }
+
+    @PostMapping("/redefinir-senha")
+    @Operation(summary = "Valida código OTP de 6 dígitos e redefine a senha de acesso")
+    public ResponseEntity<java.util.Map<String, String>> redefinirSenha(@Valid @RequestBody RedefinirSenhaRequest request) {
+        authService.redefinirSenhaComCodigo(request);
+        return ResponseEntity.ok(java.util.Map.of("message", "Senha redefinida com sucesso! Agora você já pode entrar com a nova senha."));
+    }
 }
 

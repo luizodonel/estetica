@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Component
+@org.springframework.context.annotation.Profile("!test")
 @RequiredArgsConstructor
 public class DataCleanupRunner implements ApplicationRunner {
 

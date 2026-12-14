@@ -19,13 +19,13 @@ const PLANOS_PADRAO: PlanoAssinatura[] = [
     destaque: false,
     ctaTexto: 'Começar no Studio / Starter',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte via WhatsApp',
-      'Até 2 profissionais na agenda',
-      'Link de Agendamento Online 24h (PWA)',
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte via WhatsApp e chamados no painel',
+      'Até 2 profissionais ativos na agenda',
+      'Link de Agendamento Online 24h instalável (PWA)',
       'Cálculo automático de horários livres',
       'Prontuário e Histórico de Anamnese',
-      'Prevenção transacional de conflitos'
+      'Prevenção transacional contra double-booking'
     ],
     precoMensalOriginal: 89.90,
     precoMensalFinal: 89.90,
@@ -56,12 +56,12 @@ const PLANOS_PADRAO: PlanoAssinatura[] = [
     beneficiosBaseTexto: 'Tudo do Plano Studio +',
     ctaTexto: 'Testar o Clínica Pro Grátis',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte via WhatsApp',
-      'Até 6 profissionais na agenda',
-      'Lembretes automáticos via WhatsApp (confirmação e alerta 24h antes)',
-      'Personalização completa com o logótipo da clínica',
-      'Dashboard executivo de métricas e taxa de No-Show'
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte via WhatsApp e chamados no painel',
+      'Até 6 profissionais ativos na agenda',
+      'Confirmação e lembretes automáticos via WhatsApp (24h antes)',
+      'Personalização completa com logotipo e paleta de cores',
+      'Dashboard executivo de faturamento e métricas do dia'
     ],
     precoMensalOriginal: 99.90,
     precoMensalFinal: 99.90,
@@ -85,17 +85,17 @@ const PLANOS_PADRAO: PlanoAssinatura[] = [
   },
   {
     codigo: 'VIP',
-    nome: 'VIP / Multisalas',
-    subtitulo: 'Para clínicas de grande porte, franquias e operações multisalas',
+    nome: 'VIP / Ilimitado',
+    subtitulo: 'Para clínicas de grande porte, redes e operações com equipe ampla',
     destaque: false,
     beneficiosBaseTexto: 'Tudo do Plano Clínica Pro +',
-    ctaTexto: 'Começar no VIP / Multisalas',
+    ctaTexto: 'Começar no VIP / Ilimitado',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte prioritário via WhatsApp',
-      'Profissionais e salas ilimitadas',
-      'Campanhas de retorno no WhatsApp (reativação de clientes inativos)',
-      'Gestão avançada de múltiplos acessos e comissões'
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte prioritário via WhatsApp e chamados',
+      'Profissionais ativos ilimitados na agenda',
+      'Relatórios gerenciais completos por especialista e período',
+      'Histórico financeiro completo e ticket médio por cliente'
     ],
     precoMensalOriginal: 119.90,
     precoMensalFinal: 119.90,
@@ -742,6 +742,20 @@ const PLANOS_PADRAO: PlanoAssinatura[] = [
           </div>
         </div>
       }
+
+      <!-- Rodapé Legal & Compliance LGPD -->
+      <footer class="max-w-7xl mx-auto mt-14 pt-6 border-t border-slate-200 text-center text-xs text-slate-500 space-y-2">
+        <div class="flex flex-wrap items-center justify-center gap-4">
+          <a routerLink="/termos-de-uso" class="font-semibold text-slate-600 hover:text-rose-600 hover:underline">Termos de Uso</a>
+          <span class="text-slate-300">•</span>
+          <a routerLink="/politica-de-privacidade" class="font-semibold text-slate-600 hover:text-rose-600 hover:underline">Política de Privacidade & LGPD</a>
+          <span class="text-slate-300">•</span>
+          <a routerLink="/contato" class="font-semibold text-slate-600 hover:text-rose-600 hover:underline">Suporte via WhatsApp</a>
+        </div>
+        <p class="text-[11px] text-slate-400">
+          © 2026 Agendoou Sistemas • Pagamentos processados com segurança via Asaas (PCI-DSS). Cancelamento self-service sem fidelidade.
+        </p>
+      </footer>
     </div>
   `
 })

@@ -15,13 +15,13 @@ const PLANOS_PADRAO_ADMIN: PlanoAssinatura[] = [
     destaque: false,
     ctaTexto: 'Escolher Studio / Starter',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte via WhatsApp',
-      'Até 2 profissionais na agenda',
-      'Link de Agendamento Online 24h (PWA)',
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte via WhatsApp e chamados no painel',
+      'Até 2 profissionais ativos na agenda',
+      'Link de Agendamento Online 24h instalável (PWA)',
       'Cálculo automático de horários livres',
       'Prontuário e Histórico de Anamnese',
-      'Prevenção transacional de conflitos'
+      'Prevenção transacional contra double-booking'
     ],
     precoMensalOriginal: 89.90,
     precoMensalFinal: 89.90,
@@ -52,12 +52,12 @@ const PLANOS_PADRAO_ADMIN: PlanoAssinatura[] = [
     beneficiosBaseTexto: 'Tudo do Plano Studio +',
     ctaTexto: 'Escolher Clínica Pro',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte via WhatsApp',
-      'Até 6 profissionais na agenda',
-      'Lembretes automáticos via WhatsApp (confirmação e alerta 24h antes)',
-      'Personalização completa com o logótipo da clínica',
-      'Dashboard executivo de métricas e taxa de No-Show'
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte via WhatsApp e chamados no painel',
+      'Até 6 profissionais ativos na agenda',
+      'Confirmação e lembretes automáticos via WhatsApp (24h antes)',
+      'Personalização completa com logotipo e paleta de cores',
+      'Dashboard executivo de faturamento e métricas do dia'
     ],
     precoMensalOriginal: 99.90,
     precoMensalFinal: 99.90,
@@ -81,17 +81,17 @@ const PLANOS_PADRAO_ADMIN: PlanoAssinatura[] = [
   },
   {
     codigo: 'VIP',
-    nome: 'VIP / Multisalas',
-    subtitulo: 'Para clínicas maiores e operações multisalas',
+    nome: 'VIP / Ilimitado',
+    subtitulo: 'Para clínicas maiores e operações com equipe ampla',
     destaque: false,
     beneficiosBaseTexto: 'Tudo do Plano Clínica Pro +',
-    ctaTexto: 'Escolher VIP / Multisalas',
+    ctaTexto: 'Escolher VIP / Ilimitado',
     funcionalidades: [
-      'Domínio / Subdomínio próprio',
-      'Suporte prioritário via WhatsApp',
-      'Profissionais e salas ilimitadas',
-      'Campanhas de retorno no WhatsApp (reativação de clientes inativos)',
-      'Gestão avançada de múltiplos acessos e comissões'
+      'Subdomínio exclusivo (.agendoousistemas.com.br)',
+      'Suporte prioritário via WhatsApp e chamados',
+      'Profissionais ativos ilimitados na agenda',
+      'Relatórios gerenciais completos por especialista e período',
+      'Histórico financeiro completo e ticket médio por cliente'
     ],
     precoMensalOriginal: 119.90,
     precoMensalFinal: 119.90,
@@ -195,6 +195,14 @@ function mesesDoCiclo(ciclo?: string | null): number {
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
                       <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span> Renovação Disponível
                     </span>
+                  } @else if (sub.status === 'CANCELADA') {
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-800 border border-slate-300">
+                      <span class="w-2 h-2 rounded-full bg-slate-500"></span> Cancelada (sem novas cobranças)
+                    </span>
+                  } @else if (sub.status === 'ESTORNADO') {
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                      <span class="w-2 h-2 rounded-full bg-rose-500"></span> Suspensa / Estornada
+                    </span>
                   } @else {
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
                       <span class="w-2 h-2 rounded-full bg-rose-500"></span> Assinatura Vencida
@@ -270,6 +278,27 @@ function mesesDoCiclo(ciclo?: string | null): number {
                   </div>
                 </div>
               }
+            }
+
+            <!-- Ação Self-Service de Cancelamento da Assinatura -->
+            @if (sub.status === 'ATIVA' || sub.status === 'VENCENDO' || sub.recorrenciaAtiva) {
+              <div class="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <p class="text-[11px] text-slate-500">
+                  Precisa pausar ou encerrar sua renovação automática? Você pode cancelar a qualquer momento sem multa.
+                </p>
+                <button
+                  type="button"
+                  (click)="abrirModalCancelamento()"
+                  class="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-all cursor-pointer">
+                  Cancelar Assinatura
+                </button>
+              </div>
+            }
+
+            @if (mensagemCancelamento()) {
+              <div class="mt-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold">
+                {{ mensagemCancelamento() }}
+              </div>
             }
           }
         </div>
@@ -945,6 +974,51 @@ function mesesDoCiclo(ciclo?: string | null): number {
         </div>
       </div>
     }
+
+    <!-- Modal de Confirmação de Cancelamento Self-Service -->
+    @if (modalCancelamentoAberto()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-extrabold text-slate-900">Cancelar Renovação da Assinatura</h3>
+            <button type="button" (click)="fecharModalCancelamento()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Ao confirmar, cancelaremos imediatamente a cobrança recorrente no gateway Asaas.
+            <strong>Você continuará com acesso normal até {{ formatarData(dados()?.dataVencimento) }}</strong> e não haverá novas cobranças.
+          </p>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Motivo do cancelamento (opcional):</label>
+            <textarea
+              rows="3"
+              [(ngModel)]="motivoCancelamento"
+              maxlength="280"
+              placeholder="Conte-nos como podemos melhorar..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-slate-900 focus:outline-none"></textarea>
+          </div>
+          @if (erroCancelamento()) {
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {{ erroCancelamento() }}
+            </div>
+          }
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              (click)="fecharModalCancelamento()"
+              class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50">
+              Manter Plano
+            </button>
+            <button
+              type="button"
+              (click)="confirmarCancelamento()"
+              [disabled]="cancelandoAssinatura()"
+              class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold disabled:opacity-50">
+              {{ cancelandoAssinatura() ? 'Cancelando...' : 'Confirmar Cancelamento' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `
 })
 export class AdminAssinaturaComponent implements OnInit, OnDestroy {
@@ -997,6 +1071,40 @@ export class AdminAssinaturaComponent implements OnInit, OnDestroy {
   cupomAplicado = signal<ValidarCupomResponse | null>(null);
   erroCupom = signal<string | null>(null);
   erroCheckout = signal<string | null>(null);
+
+  // Cancelamento self-service
+  modalCancelamentoAberto = signal(false);
+  cancelandoAssinatura = signal(false);
+  motivoCancelamento = '';
+  erroCancelamento = signal<string | null>(null);
+  mensagemCancelamento = signal<string | null>(null);
+
+  abrirModalCancelamento(): void {
+    this.erroCancelamento.set(null);
+    this.motivoCancelamento = '';
+    this.modalCancelamentoAberto.set(true);
+  }
+
+  fecharModalCancelamento(): void {
+    this.modalCancelamentoAberto.set(false);
+  }
+
+  confirmarCancelamento(): void {
+    this.cancelandoAssinatura.set(true);
+    this.erroCancelamento.set(null);
+    this.api.cancelarAssinatura(this.motivoCancelamento).subscribe({
+      next: (res) => {
+        this.cancelandoAssinatura.set(false);
+        this.modalCancelamentoAberto.set(false);
+        this.mensagemCancelamento.set(res.mensagem || 'Assinatura cancelada com sucesso.');
+        this.carregarStatus();
+      },
+      error: (err) => {
+        this.cancelandoAssinatura.set(false);
+        this.erroCancelamento.set(err?.error?.detail || err?.error?.message || 'Não foi possível cancelar a assinatura no momento.');
+      }
+    });
+  }
 
   private usuarioAlterouSelecao = false;
 

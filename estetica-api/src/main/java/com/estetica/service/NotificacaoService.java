@@ -28,13 +28,24 @@ public class NotificacaoService {
     private static final DateTimeFormatter FORMATTER_HORA = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter FORMATTER_DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
 
     @Value("${whatsapp.api.url:${WHATSAPP_API_URL:https://enviosmsgapi.luizodonel.cloud/api/send}}")
     private String whatsappApiUrl;
 
+    @Value("${whatsapp.api.token:${WHATSAPP_API_TOKEN:}}")
+    private String whatsappApiToken;
+
     @Value("${whatsapp.api.enabled:${WHATSAPP_API_ENABLED:true}}")
     private boolean whatsappApiEnabled;
+
+    public NotificacaoService() {
+        org.springframework.http.client.SimpleClientHttpRequestFactory rf =
+                new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(10_000);
+        rf.setReadTimeout(20_000);
+        this.restTemplate = new RestTemplate(rf);
+    }
 
     // Variações Spintax Anti-Ban para evitar mensagens 100% idênticas em sequência
     private static final List<String> SAUDACOES = List.of(
@@ -171,7 +182,24 @@ public class NotificacaoService {
         dispararWhatsAppComRetry(a.getCliente().getTelefoneWhatsApp(), msgCancelamento);
     }
 
-    public void enviarLembretePreConsulta(Agendamento a) {
+    @Async
+    public void enviarCodigoRecuperacaoSenha(String telefoneDestino, String nomeDestinatario, String codigo6Digitos) {
+        String primeiroNome = extrairPrimeiroNome(nomeDestinatario);
+        String msg = String.format(
+                "*Agendoou — Recuperação de Senha*\n\n" +
+                "Olá *%s*!\n" +
+                "Recebemos uma solicitação para redefinir sua senha de acesso.\n\n" +
+                "• *Código de verificação:* *%s*\n" +
+                "• *Validade:* 15 minutos\n\n" +
+                "Se você não solicitou esta alteração, ignore esta mensagem e sua senha permanecerá segura.",
+                primeiroNome,
+                codigo6Digitos
+        );
+        log.info("[WHATSAPP OTP] Enviando código de recuperação de senha para {}", telefoneDestino);
+        dispararWhatsAppComRetry(telefoneDestino, msg);
+    }
+
+    public boolean enviarLembretePreConsulta(Agendamento a) {
         String dataFormatada = a.getDataHoraInicio().format(FORMATTER_DATA);
         String horaFormatada = a.getDataHoraInicio().format(FORMATTER_HORA);
         String nomeEstabelecimento = obterNomeEstabelecimento(a);
@@ -198,7 +226,7 @@ public class NotificacaoService {
         log.info("[LEMBRETE AUTOMÁTICO WHATSAPP] Enviando lembrete 24h para {} ({}) em {}",
                 a.getCliente().getNome(), a.getCliente().getTelefoneWhatsApp(), nomeEstabelecimento);
 
-        dispararWhatsAppComRetry(a.getCliente().getTelefoneWhatsApp(), msgLembrete);
+        return dispararWhatsAppComRetry(a.getCliente().getTelefoneWhatsApp(), msgLembrete);
     }
 
     public boolean dispararWhatsAppComRetry(String telefoneDestino, String mensagem) {
@@ -215,6 +243,10 @@ public class NotificacaoService {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        if (whatsappApiToken != null && !whatsappApiToken.isBlank()) {
+            headers.setBearerAuth(whatsappApiToken.trim());
+            headers.set("X-API-Key", whatsappApiToken.trim());
+        }
 
         Map<String, Object> body = Map.of(
                 "numbers", List.of(numeroLimpo),

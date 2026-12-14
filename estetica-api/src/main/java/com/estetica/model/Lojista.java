@@ -204,6 +204,18 @@ public class Lojista implements UserDetails {
     @Column(name = "checkout_meses_totais")
     private Integer checkoutMesesTotais;
 
+    @Column(name = "termos_aceitos_em")
+    private LocalDateTime termosAceitosEm;
+
+    @Column(name = "versao_termos", length = 20)
+    private String versaoTermos;
+
+    @Column(name = "cancelamento_solicitado_em")
+    private LocalDateTime cancelamentoSolicitadoEm;
+
+    @Column(name = "motivo_cancelamento", length = 300)
+    private String motivoCancelamento;
+
     @CreationTimestamp
     @Column(name = "data_criacao", updatable = false)
     private LocalDateTime dataCriacao;

@@ -35,7 +35,7 @@ public class AsaasService {
     @Value("${app.asaas.api-key:${ASAAS_API_KEY:}}")
     private String apiKey;
 
-    @Value("${app.asaas.webhook-token:${ASAAS_WEBHOOK_TOKEN:agendoou_asaas_webhook_2026_secret_token}}")
+    @Value("${app.asaas.webhook-token:${ASAAS_WEBHOOK_TOKEN:}}")
     private String webhookToken;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -72,9 +72,43 @@ public class AsaasService {
 
     public boolean isWebhookTokenValido(String tokenHeader) {
         if (webhookToken == null || webhookToken.isBlank()) {
-            return true;
+            log.error("[ASAAS WEBHOOK] ASAAS_WEBHOOK_TOKEN não configurado no servidor. Rejeitando requisição por segurança.");
+            return false;
         }
-        return tokenHeader != null && webhookToken.equals(tokenHeader.trim());
+        if (tokenHeader == null || tokenHeader.isBlank()) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(
+                webhookToken.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                tokenHeader.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    }
+
+    /**
+     * Cancela assinatura recorrente ativa no Asaas (DELETE /v3/subscriptions/{id}).
+     * Mantém o acesso do cliente até o fim do período já pago.
+     */
+    public boolean cancelarAssinatura(String subscriptionId) {
+        if (subscriptionId == null || subscriptionId.isBlank() || !isConfigurado()) {
+            return false;
+        }
+        try {
+            restClient.delete()
+                    .uri(baseUrl + "/subscriptions/" + subscriptionId.trim())
+                    .header("access_token", apiKey)
+                    .header("User-Agent", "Agendoou/1.0")
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("[ASAAS] Assinatura recorrente {} cancelada com sucesso no gateway.", subscriptionId);
+            return true;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                log.info("[ASAAS] Assinatura {} já não existe no Asaas (404), prosseguindo com cancelamento local.", subscriptionId);
+                return true;
+            }
+            log.error("[ASAAS] Erro ao cancelar assinatura {} ({}): {}", subscriptionId, ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw new RegraNegocioException("Não foi possível cancelar a recorrência no gateway: " + extrairErroAsaas(ex.getResponseBodyAsString()));
+        }
     }
 
     /**

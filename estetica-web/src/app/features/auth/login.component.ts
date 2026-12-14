@@ -124,39 +124,137 @@ interface PixPendenteInfo {
         }
 
         <!-- ================= FORMULÁRIO DE LOGIN ================= -->
-        <form (ngSubmit)="entrar()" class="space-y-4">
-          <div>
-            <label class="block text-xs font-semibold text-stone-700 mb-1">Usuário, WhatsApp ou E-mail:</label>
-            <input 
-              type="text" 
-              [(ngModel)]="loginIdentificador" 
-              name="loginIdentificador"
-              required
-              placeholder="Seu usuário, WhatsApp ou e-mail" 
-              class="w-full p-3 rounded-xl border border-nude-300 text-xs font-medium focus:ring-2 focus:ring-slate-900 focus:outline-none" />
-            <span class="text-[11px] text-stone-400 mt-1 block">
-              Exclusivo para Administradores e Especialistas.
-            </span>
-          </div>
+        @if (modo() === 'login') {
+          <form (ngSubmit)="entrar()" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-stone-700 mb-1">Usuário, WhatsApp ou E-mail:</label>
+              <input 
+                type="text" 
+                [(ngModel)]="loginIdentificador" 
+                name="loginIdentificador"
+                required
+                placeholder="Seu usuário, WhatsApp ou e-mail" 
+                class="w-full p-3 rounded-xl border border-nude-300 text-xs font-medium focus:ring-2 focus:ring-slate-900 focus:outline-none" />
+              <span class="text-[11px] text-stone-400 mt-1 block">
+                Exclusivo para Administradores e Especialistas.
+              </span>
+            </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-stone-700 mb-1">Sua Senha:</label>
-            <input 
-              type="password" 
-              [(ngModel)]="senha" 
-              name="senha"
-              required
-              placeholder="••••••••" 
-              class="w-full p-3 rounded-xl border border-nude-300 text-xs focus:ring-2 focus:ring-rose-400 focus:outline-none" />
-          </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold text-stone-700">Sua Senha:</label>
+                <button
+                  type="button"
+                  (click)="setModo('esqueci-senha')"
+                  class="text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:underline">
+                  Esqueci minha senha
+                </button>
+              </div>
+              <input 
+                type="password" 
+                [(ngModel)]="senha" 
+                name="senha"
+                required
+                placeholder="••••••••" 
+                class="w-full p-3 rounded-xl border border-nude-300 text-xs focus:ring-2 focus:ring-rose-400 focus:outline-none" />
+            </div>
 
-          <button 
-            type="submit" 
-            [disabled]="carregando() || !loginIdentificador || !senha"
-            class="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs transition-all shadow-md disabled:opacity-50 mt-2">
-            {{ carregando() ? 'Entrando...' : 'Entrar no Sistema' }}
-          </button>
-        </form>
+            <button 
+              type="submit" 
+              [disabled]="carregando() || !loginIdentificador || !senha"
+              class="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs transition-all shadow-md disabled:opacity-50 mt-2">
+              {{ carregando() ? 'Entrando...' : 'Entrar no Sistema' }}
+            </button>
+          </form>
+        }
+
+        <!-- ================= RECUPERAÇÃO DE SENHA (OTP WHATSAPP) ================= -->
+        @if (modo() === 'esqueci-senha') {
+          @if (!codigoEnviado()) {
+            <form (ngSubmit)="solicitarCodigoRecuperacao()" class="space-y-4">
+              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                Informe seu <strong>e-mail, usuário ou WhatsApp</strong> cadastrado. Enviaremos um código de 6 dígitos para o WhatsApp vinculado à sua conta.
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Usuário, WhatsApp ou E-mail:</label>
+                <input
+                  type="text"
+                  [(ngModel)]="recuperacaoIdentificador"
+                  name="recuperacaoIdentificador"
+                  required
+                  placeholder="Seu usuário, WhatsApp ou e-mail"
+                  class="w-full p-3 rounded-xl border border-nude-300 text-xs font-medium focus:ring-2 focus:ring-slate-900 focus:outline-none" />
+              </div>
+
+              <button
+                type="submit"
+                [disabled]="carregando() || !recuperacaoIdentificador"
+                class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-all shadow-md disabled:opacity-50">
+                {{ carregando() ? 'Enviando código...' : 'Enviar Código no WhatsApp' }}
+              </button>
+
+              <button
+                type="button"
+                (click)="setModo('login')"
+                class="w-full py-2.5 rounded-xl border border-nude-200 text-stone-600 font-semibold text-xs hover:bg-stone-50">
+                ← Voltar para o Login
+              </button>
+            </form>
+          } @else {
+            <form (ngSubmit)="confirmarRedefinicaoSenha()" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Código de 6 dígitos (WhatsApp):</label>
+                <input
+                  type="text"
+                  [(ngModel)]="codigoOtp"
+                  name="codigoOtp"
+                  required
+                  maxlength="6"
+                  inputmode="numeric"
+                  placeholder="000000"
+                  class="w-full p-3 rounded-xl border border-nude-300 text-sm font-mono text-center tracking-[0.4em] font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Nova Senha (mín. 6 caracteres):</label>
+                <input
+                  type="password"
+                  [(ngModel)]="novaSenha"
+                  name="novaSenhaReset"
+                  required
+                  minlength="6"
+                  placeholder="••••••••"
+                  class="w-full p-3 rounded-xl border border-nude-300 text-xs focus:ring-2 focus:ring-rose-400 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Confirmar Nova Senha:</label>
+                <input
+                  type="password"
+                  [(ngModel)]="confirmarSenha"
+                  name="confirmarSenhaReset"
+                  required
+                  minlength="6"
+                  placeholder="••••••••"
+                  class="w-full p-3 rounded-xl border border-nude-300 text-xs focus:ring-2 focus:ring-rose-400 focus:outline-none" />
+              </div>
+
+              <button
+                type="submit"
+                [disabled]="carregando() || !codigoOtp || !novaSenha || !confirmarSenha"
+                class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-all shadow-md disabled:opacity-50">
+                {{ carregando() ? 'Redefinindo...' : 'Salvar Nova Senha' }}
+              </button>
+
+              <button
+                type="button"
+                (click)="codigoEnviado.set(false)"
+                class="w-full py-2 rounded-xl text-stone-500 font-semibold text-[11px] hover:underline">
+                Reenviar código ou trocar identificador
+              </button>
+            </form>
+          }
+        }
 
         <div class="mt-8 pt-6 border-t border-slate-100 text-center space-y-2">
           @if (tenantService.isDominioMaster()) {
@@ -190,9 +288,13 @@ export class LoginComponent implements OnDestroy {
   private router = inject(Router);
   private route = inject(ActivatedRoute);
 
-  modo = signal<'login' | 'primeiro-acesso'>('login');
+  modo = signal<'login' | 'primeiro-acesso' | 'esqueci-senha'>('login');
   loginIdentificador = '';
   senha = '';
+
+  recuperacaoIdentificador = '';
+  codigoOtp = '';
+  codigoEnviado = signal<boolean>(false);
 
   telefonePrimeiroAcesso = '';
   novaSenha = '';
@@ -229,12 +331,69 @@ export class LoginComponent implements OnDestroy {
     return msg;
   }
 
-  setModo(novoModo: 'login' | 'primeiro-acesso'): void {
+  setModo(novoModo: 'login' | 'primeiro-acesso' | 'esqueci-senha'): void {
     this.modo.set(novoModo);
     this.erro.set(null);
     this.mensagemSucesso.set(null);
     this.pixPendente.set(null);
+    this.codigoEnviado.set(false);
+    this.codigoOtp = '';
+    this.novaSenha = '';
+    this.confirmarSenha = '';
+    if (novoModo === 'esqueci-senha' && this.loginIdentificador) {
+      this.recuperacaoIdentificador = this.loginIdentificador;
+    }
     this.limparPolling();
+  }
+
+  solicitarCodigoRecuperacao(): void {
+    if (!this.recuperacaoIdentificador) return;
+    this.carregando.set(true);
+    this.erro.set(null);
+    this.mensagemSucesso.set(null);
+
+    this.auth.esqueciSenha(this.recuperacaoIdentificador).subscribe({
+      next: (res) => {
+        this.carregando.set(false);
+        this.codigoEnviado.set(true);
+        this.mensagemSucesso.set(res.message || 'Se a conta existir, enviamos um código de 6 dígitos no WhatsApp.');
+      },
+      error: (err) => {
+        this.carregando.set(false);
+        this.erro.set(err?.error?.detail || err?.error?.message || 'Não foi possível enviar o código no momento.');
+      }
+    });
+  }
+
+  confirmarRedefinicaoSenha(): void {
+    if (!this.recuperacaoIdentificador || !this.codigoOtp || !this.novaSenha) return;
+    if (this.novaSenha.length < 6) {
+      this.erro.set('A nova senha deve ter no mínimo 6 caracteres.');
+      return;
+    }
+    if (this.novaSenha !== this.confirmarSenha) {
+      this.erro.set('As senhas não coincidem.');
+      return;
+    }
+
+    this.carregando.set(true);
+    this.erro.set(null);
+    this.mensagemSucesso.set(null);
+
+    this.auth.redefinirSenha(this.recuperacaoIdentificador, this.codigoOtp, this.novaSenha).subscribe({
+      next: (res) => {
+        this.carregando.set(false);
+        this.loginIdentificador = this.recuperacaoIdentificador;
+        this.senha = '';
+        this.modo.set('login');
+        this.codigoEnviado.set(false);
+        this.mensagemSucesso.set(res.message || 'Senha redefinida com sucesso! Faça login com sua nova senha.');
+      },
+      error: (err) => {
+        this.carregando.set(false);
+        this.erro.set(err?.error?.detail || err?.error?.message || 'Código inválido ou expirado.');
+      }
+    });
   }
 
   fecharPixPendente(): void {
@@ -313,21 +472,14 @@ export class LoginComponent implements OnDestroy {
         if (res.pago || res.status === 'approved') {
           this.limparPolling();
           this.pixPendente.set(null);
-          this.mensagemSucesso.set('🎉 Pagamento PIX aprovado com sucesso! Acesso liberado!');
+          this.mensagemSucesso.set('🎉 Pagamento PIX aprovado com sucesso! Liberando seu acesso...');
 
-          if (res.token) {
-            this.auth.salvarSessaoDireta(
-              res.token,
-              res.usuario,
-              res.slug || res.tenant?.slug,
-              res.tenant?.nomeEmpresa,
-              res.tenant?.logoUrl
-            );
+          // Por segurança o endpoint público não emite JWT: autentica automaticamente com a senha já informada
+          if (this.loginIdentificador && this.senha) {
+            setTimeout(() => this.entrar(), 600);
+          } else {
+            this.mensagemSucesso.set('🎉 Pagamento PIX aprovado! Clique em "Entrar no Sistema" com sua senha.');
           }
-
-          setTimeout(() => {
-            this.redirecionarAposAuth(res.usuario?.role);
-          }, 1200);
         } else if (manual) {
           alert('O pagamento ainda não foi identificado pelo banco. Por favor, aguarde alguns instantes enquanto o PIX é processado.');
         }

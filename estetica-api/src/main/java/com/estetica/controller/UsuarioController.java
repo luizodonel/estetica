@@ -114,11 +114,14 @@ public class UsuarioController {
         Usuario cliente = usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Cliente não encontrado com ID: " + id));
 
+        if (cliente.getRole() != Role.ROLE_CLIENTE) {
+            throw new RegraNegocioException("Acesso negado: O registro solicitado não é um cliente.");
+        }
+        tenantResolverService.validarPertenceAoTenantAtual(cliente.getTenant(),
+                "Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
+
         com.estetica.model.ClinicaTenant tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
         Long tenantId = tenant != null ? tenant.getId() : null;
-        if (tenantId != null && cliente.getTenant() != null && !cliente.getTenant().getId().equals(tenantId)) {
-            throw new RegraNegocioException("Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
-        }
 
         Long profIdFiltro = null;
         if (isProfissional(authentication)) {
@@ -198,11 +201,11 @@ public class UsuarioController {
         Usuario cliente = usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Cliente não encontrado com ID: " + id));
 
-        com.estetica.model.ClinicaTenant tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-        if (tenant != null && cliente.getTenant() != null && !cliente.getTenant().getId().equals(tenant.getId())) {
-            throw new RegraNegocioException("Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
+        if (cliente.getRole() != Role.ROLE_CLIENTE) {
+            throw new RegraNegocioException("Acesso negado: Não é permitido alterar usuários administrativos ou especialistas por este endpoint.");
         }
-        Long tenantId = tenant != null ? tenant.getId() : null;
+        tenantResolverService.validarPertenceAoTenantAtual(cliente.getTenant(),
+                "Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
 
         cliente.setNome(request.nome().trim());
 
@@ -232,10 +235,11 @@ public class UsuarioController {
         Usuario cliente = usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Cliente não encontrado com ID: " + id));
 
-        com.estetica.model.ClinicaTenant tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-        if (tenant != null && cliente.getTenant() != null && !cliente.getTenant().getId().equals(tenant.getId())) {
-            throw new RegraNegocioException("Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
+        if (cliente.getRole() != Role.ROLE_CLIENTE) {
+            throw new RegraNegocioException("Acesso negado: Não é permitido alterar status de administradores ou especialistas por este endpoint.");
         }
+        tenantResolverService.validarPertenceAoTenantAtual(cliente.getTenant(),
+                "Acesso negado: Este cliente pertence a outro estabelecimento parceiro.");
 
         cliente.setAtivo(!Boolean.TRUE.equals(cliente.getAtivo()));
         usuarioRepository.save(cliente);

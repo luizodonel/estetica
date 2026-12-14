@@ -91,6 +91,35 @@ public class AuthDTOs {
         String novaSenha
     ) {}
 
+    public record EsqueciSenhaRequest(
+        @NotBlank(message = "Informe seu e-mail, usuário ou WhatsApp cadastrado")
+        String identificador,
+        String slug,
+        String host,
+        String origin
+    ) {}
+
+    public record EsqueciSenhaResponse(
+        String message,
+        String canalEnvio
+    ) {}
+
+    public record RedefinirSenhaRequest(
+        @NotBlank(message = "Informe seu e-mail, usuário ou WhatsApp cadastrado")
+        String identificador,
+
+        @NotBlank(message = "Informe o código de 6 dígitos recebido")
+        String codigo,
+
+        @NotBlank(message = "A nova senha é obrigatória")
+        @Size(min = 6, message = "A nova senha deve ter no mínimo 6 caracteres")
+        String novaSenha,
+
+        String slug,
+        String host,
+        String origin
+    ) {}
+
     public record UsuarioDTO(
         Long id,
         String nome,

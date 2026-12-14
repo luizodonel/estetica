@@ -35,13 +35,13 @@ public class PlanoAssinaturaService {
                 null,
                 "Começar no Studio / Starter",
                 List.of(
-                        "Domínio / Subdomínio próprio",
-                        "Suporte via WhatsApp",
-                        "Até 2 profissionais na agenda",
-                        "Link de Agendamento Online 24h (PWA)",
+                        "Subdomínio exclusivo (.agendoousistemas.com.br)",
+                        "Suporte via WhatsApp e chamados no painel",
+                        "Até 2 profissionais ativos na agenda",
+                        "Link de Agendamento Online 24h instalável (PWA)",
                         "Cálculo automático de horários livres",
                         "Prontuário e Histórico de Anamnese",
-                        "Prevenção transacional de conflitos"
+                        "Prevenção transacional contra double-booking"
                 ),
                 1,
                 new BigDecimal("89.90"),
@@ -58,12 +58,12 @@ public class PlanoAssinaturaService {
                 "Tudo do Plano Studio +",
                 "Testar o Clínica Pro Grátis",
                 List.of(
-                        "Domínio / Subdomínio próprio",
-                        "Suporte via WhatsApp",
-                        "Até 6 profissionais na agenda",
-                        "Lembretes automáticos via WhatsApp (confirmação e alerta 24h antes)",
-                        "Personalização completa com o logótipo da clínica",
-                        "Dashboard executivo de métricas e taxa de No-Show"
+                        "Subdomínio exclusivo (.agendoousistemas.com.br)",
+                        "Suporte via WhatsApp e chamados no painel",
+                        "Até 6 profissionais ativos na agenda",
+                        "Confirmação e lembretes automáticos via WhatsApp (24h antes)",
+                        "Personalização completa com logotipo e paleta de cores",
+                        "Dashboard executivo de faturamento e métricas do dia"
                 ),
                 2,
                 new BigDecimal("99.90"),
@@ -73,18 +73,18 @@ public class PlanoAssinaturaService {
 
         criarSeAusente(
                 "VIP",
-                "VIP / Multisalas",
-                "Para clínicas de grande porte, franquias e operações multisalas",
+                "VIP / Ilimitado",
+                "Para clínicas de grande porte, redes e operações com equipe ampla",
                 false,
                 null,
                 "Tudo do Plano Clínica Pro +",
-                "Começar no VIP / Multisalas",
+                "Começar no VIP / Ilimitado",
                 List.of(
-                        "Domínio / Subdomínio próprio",
-                        "Suporte prioritário via WhatsApp",
-                        "Profissionais e salas ilimitadas",
-                        "Campanhas de retorno no WhatsApp (reativação de clientes inativos)",
-                        "Gestão avançada de múltiplos acessos e comissões"
+                        "Subdomínio exclusivo (.agendoousistemas.com.br)",
+                        "Suporte prioritário via WhatsApp e chamados",
+                        "Profissionais ativos ilimitados na agenda",
+                        "Relatórios gerenciais completos por especialista e período",
+                        "Histórico financeiro completo e ticket médio por cliente"
                 ),
                 3,
                 new BigDecimal("119.90"),
@@ -255,6 +255,15 @@ public class PlanoAssinaturaService {
                     };
                 })
                 .orElseGet(() -> TenantService.calcularValorPlano(codigo, ciclo));
+    }
+
+    public static int obterLimiteProfissionais(String planoCodigo) {
+        String p = normalizarCodigo(planoCodigo);
+        return switch (p) {
+            case "STARTER" -> 2;
+            case "VIP" -> Integer.MAX_VALUE;
+            default -> 6; // PRO ou TRIAL
+        };
     }
 
     public static String normalizarCodigo(String plano) {

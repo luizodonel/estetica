@@ -168,6 +168,9 @@ public class AgendamentoService {
             tenant = procedimento.getTenant();
         }
 
+        // Bloqueia agendamentos quando o estabelecimento está inativo ou com assinatura/trial vencido
+        tenantResolverService.validarAssinaturaTenantAtiva(tenant);
+
         int duracaoTotalMinutos = procedimento.getDuracaoMinutos();
         java.math.BigDecimal valorTotalCobrado = procedimento.getPreco();
 
@@ -221,6 +224,10 @@ public class AgendamentoService {
         if (inicio.isBefore(agoraBrasil.minusMinutes(5))) {
             throw new RegraNegocioException("Não é permitido agendar em datas/horários passados.");
         }
+
+        // Lock pessimista no profissional para serializar reservas concorrentes e impedir double-booking real
+        profissional = profissionalRepository.findByIdWithLock(profissional.getId())
+                .orElse(profissional);
 
         // Validação Estrita de Bloqueio de Agenda (Trava feita pelo especialista ou admin)
         boolean bloqueado = bloqueioAgendaRepository.existsConflitoBloqueio(profissional.getId(), inicio, fim);
@@ -429,8 +436,12 @@ public class AgendamentoService {
 
         Profissional profissional = agendamento.getProfissional();
         if (request.novoProfissionalId() != null && request.novoProfissionalId() > 0) {
-            profissional = profissionalRepository.findById(request.novoProfissionalId())
+            profissional = profissionalRepository.findByIdWithLock(request.novoProfissionalId())
                     .orElseThrow(() -> new RecursoNaoEncontradoException("Profissional não encontrado"));
+            tenantResolverService.validarPertenceAoTenantAtual(profissional.getTenant(),
+                    "O especialista selecionado não pertence a este estabelecimento.");
+        } else {
+            profissional = profissionalRepository.findByIdWithLock(profissional.getId()).orElse(profissional);
         }
 
         LocalDateTime novoInicio = request.novaDataHoraInicio();
@@ -548,11 +559,18 @@ public class AgendamentoService {
         if (agendamento.getStatus() == StatusAgendamento.CONCLUIDO) {
             throw new RegraNegocioException("Este atendimento já foi concluído e não pode ser reagendado.");
         }
+        tenantResolverService.validarAssinaturaTenantAtiva(agendamento.getTenant());
 
         Profissional profissional = agendamento.getProfissional();
         if (request.novoProfissionalId() != null && request.novoProfissionalId() > 0) {
-            profissional = profissionalRepository.findById(request.novoProfissionalId())
+            profissional = profissionalRepository.findByIdWithLock(request.novoProfissionalId())
                     .orElseThrow(() -> new RecursoNaoEncontradoException("Profissional não encontrado"));
+            if (agendamento.getTenant() != null && profissional.getTenant() != null
+                    && !profissional.getTenant().getId().equals(agendamento.getTenant().getId())) {
+                throw new RegraNegocioException("O especialista selecionado não pertence a este estabelecimento.");
+            }
+        } else {
+            profissional = profissionalRepository.findByIdWithLock(profissional.getId()).orElse(profissional);
         }
 
         LocalDateTime novoInicio = request.novaDataHoraInicio();

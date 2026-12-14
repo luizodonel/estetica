@@ -258,6 +258,7 @@ export interface CadastroLojistaRequest {
   cpfCnpj?: string;
   deviceFingerprint?: string;
   senha: string;
+  aceiteTermos: boolean;
 }
 
 export interface CadastroLojistaResponse {
@@ -315,7 +316,7 @@ export interface ValidarCupomResponse {
 
 export interface AssinaturaStatusResponse {
   nomeEmpresa: string;
-  status: 'ATIVA' | 'TRIAL' | 'VENCENDO' | 'VENCIDA' | 'PENDENTE';
+  status: 'ATIVA' | 'TRIAL' | 'VENCENDO' | 'VENCIDA' | 'CANCELADA' | 'ESTORNADO' | 'PENDENTE';
   dataVencimento?: string;
   dataPagamento?: string;
   diasRestantes?: number;
@@ -326,6 +327,16 @@ export interface AssinaturaStatusResponse {
   pixCopiaCola?: string;
   pixQrCodeBase64?: string;
   beneficioAtivo?: BeneficioAtivo | null;
+  planoAtual?: string | null;
+  recorrenciaAtiva?: boolean;
+  cancelamentoSolicitadoEm?: string | null;
+}
+
+export interface CancelarAssinaturaResponse {
+  cancelada: boolean;
+  status: string;
+  acessoAte?: string | null;
+  mensagem: string;
 }
 
 export interface CartaoCreditoRequest {

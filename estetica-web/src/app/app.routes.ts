@@ -96,6 +96,14 @@ export const routes: Routes = [
     loadComponent: () => import('./features/whatsapp-redirect/whatsapp-redirect.component').then(m => m.WhatsappRedirectComponent)
   },
   {
+    path: 'termos-de-uso',
+    loadComponent: () => import('./features/legal/termos-uso.component').then(m => m.TermosUsoComponent)
+  },
+  {
+    path: 'politica-de-privacidade',
+    loadComponent: () => import('./features/legal/politica-privacidade.component').then(m => m.PoliticaPrivacidadeComponent)
+  },
+  {
     path: '**',
     canActivate: [rootRedirectGuard],
     loadComponent: () => import('./features/planos/planos.component').then(m => m.PlanosComponent)

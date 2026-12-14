@@ -358,6 +358,23 @@ import { TenantPublicDTO, SetorAtuacao } from '../../core/models';
                   </div>
                 </div>
 
+                <!-- Aceite obrigatório LGPD & Termos de Uso -->
+                <div class="p-3.5 rounded-2xl bg-stone-50 border border-nude-200">
+                  <label class="flex items-start gap-2.5 cursor-pointer text-xs text-stone-600 leading-relaxed">
+                    <input
+                      type="checkbox"
+                      formControlName="aceiteTermos"
+                      class="mt-0.5 h-4 w-4 rounded border-nude-300 text-rose-600 focus:ring-rose-500" />
+                    <span>
+                      Declaro que li e concordo com os
+                      <a routerLink="/termos-de-uso" target="_blank" class="font-bold text-rose-600 hover:underline">Termos de Uso</a>
+                      e com a
+                      <a routerLink="/politica-de-privacidade" target="_blank" class="font-bold text-rose-600 hover:underline">Política de Privacidade & LGPD</a>
+                      do Agendoou, inclusive quanto ao tratamento de dados cadastrais e prontuários de clientes. *
+                    </span>
+                  </label>
+                </div>
+
                 <!-- Mensagem de Erro de Envio -->
                 @if (mensagemErro()) {
                   <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
@@ -530,7 +547,8 @@ export class OnboardingLojistaComponent implements OnInit, OnDestroy {
       usuarioLogin: ['', [Validators.required, Validators.minLength(3)]],
       email: ['', [Validators.required, Validators.email]],
       telefoneWhatsApp: ['', Validators.required],
-      senha: ['', [Validators.required, Validators.minLength(6)]]
+      senha: ['', [Validators.required, Validators.minLength(6)]],
+      aceiteTermos: [false, Validators.requiredTrue]
     });
 
     this.formLojista.get('setor')?.valueChanges.subscribe((val) => {
@@ -590,8 +608,8 @@ export class OnboardingLojistaComponent implements OnInit, OnDestroy {
     if (!input.files || input.files.length === 0) return;
 
     const file = input.files[0];
-    if (file.size > 15 * 1024 * 1024) {
-      this.erroUploadLogo.set('O arquivo selecionado deve ter no máximo 15MB.');
+    if (file.size > 2 * 1024 * 1024) {
+      this.erroUploadLogo.set('Para o cadastro inicial, escolha um logotipo de até 2MB (PNG, JPG ou WEBP).');
       return;
     }
 
@@ -602,21 +620,13 @@ export class OnboardingLojistaComponent implements OnInit, OnDestroy {
     reader.onload = (e) => {
       const dataUrl = e.target?.result as string;
       this.formLojista.patchValue({ logoUrl: dataUrl });
+      this.fazendoUploadLogo.set(false);
+    };
+    reader.onerror = () => {
+      this.fazendoUploadLogo.set(false);
+      this.erroUploadLogo.set('Não foi possível ler a imagem selecionada.');
     };
     reader.readAsDataURL(file);
-
-    this.api.uploadImagem(file).subscribe({
-      next: (res) => {
-        if (res && res.url) {
-          this.formLojista.patchValue({ logoUrl: res.url });
-        }
-        this.fazendoUploadLogo.set(false);
-      },
-      error: (err) => {
-        this.fazendoUploadLogo.set(false);
-        console.warn('Upload de imagem via API utilizou fallback local Base64:', err);
-      }
-    });
   }
 
   removerLogo(): void {

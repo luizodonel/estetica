@@ -46,7 +46,9 @@ public class TenantDTOs {
 
         @NotBlank(message = "A senha é obrigatória")
         @Size(min = 6, message = "A senha deve ter no mínimo 6 caracteres")
-        String senha
+        String senha,
+
+        Boolean aceiteTermos
     ) {}
 
     public record TenantPublicDTO(
@@ -84,7 +86,8 @@ public class TenantDTOs {
         String corPrimaria,
         String corSecundaria,
         String telefoneWhatsApp,
-        String horarioFuncionamento
+        String horarioFuncionamento,
+        Boolean confirmarResetDados
     ) {}
 
     public record CadastroLojistaResponse(
@@ -142,7 +145,7 @@ public class TenantDTOs {
 
     public record AssinaturaStatusResponse(
         String nomeEmpresa,
-        String status, // "ATIVA", "VENCENDO", "VENCIDA", "PENDENTE"
+        String status, // "ATIVA", "TRIAL", "VENCENDO", "VENCIDA", "CANCELADA", "ESTORNADO", "PENDENTE"
         LocalDateTime dataVencimento,
         LocalDateTime dataPagamento,
         Long diasRestantes,
@@ -152,7 +155,21 @@ public class TenantDTOs {
         String paymentId,
         String pixCopiaCola,
         String pixQrCodeBase64,
-        BeneficioAtivoDTO beneficioAtivo
+        BeneficioAtivoDTO beneficioAtivo,
+        String planoAtual,
+        boolean recorrenciaAtiva,
+        LocalDateTime cancelamentoSolicitadoEm
+    ) {}
+
+    public record CancelarAssinaturaRequest(
+        String motivo
+    ) {}
+
+    public record CancelarAssinaturaResponse(
+        boolean cancelada,
+        String status,
+        LocalDateTime acessoAte,
+        String mensagem
     ) {}
 
     public record PlanoAssinaturaDTO(

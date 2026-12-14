@@ -135,6 +135,14 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.pagarComCartaoTransparente(request, remoteIp));
     }
 
+    @PostMapping("/assinatura/cancelar")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Cancela a recorrência da assinatura do estabelecimento autenticado, mantendo acesso até o vencimento já pago")
+    public ResponseEntity<CancelarAssinaturaResponse> cancelarAssinatura(
+            @RequestBody(required = false) CancelarAssinaturaRequest request) {
+        return ResponseEntity.ok(tenantService.cancelarAssinatura(request));
+    }
+
     private String extrairIp(jakarta.servlet.http.HttpServletRequest req) {
         String xff = req.getHeader("X-Forwarded-For");
         if (xff != null && !xff.isBlank()) {

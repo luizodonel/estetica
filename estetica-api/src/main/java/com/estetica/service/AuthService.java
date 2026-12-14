@@ -36,7 +36,13 @@ public class AuthService {
     private final JwtService jwtService;
     private final TenantResolverService tenantResolverService;
     private final AsaasService asaasService;
+    private final NotificacaoService notificacaoService;
+    private final com.estetica.repository.PasswordResetTokenRepository passwordResetTokenRepository;
     private final HttpServletRequest httpServletRequest;
+
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
+    private static final int OTP_EXPIRACAO_MINUTOS = 15;
+    private static final int OTP_MAX_TENTATIVAS = 5;
 
     @Transactional
     public AuthResponse registrarCliente(RegisterRequest request) {
@@ -376,14 +382,6 @@ public class AuthService {
         }
 
         boolean senhaBate = usuario.getSenhaHash() != null && passwordEncoder.matches(request.senha(), usuario.getSenhaHash());
-        // Fallback especial para especialista: se a senha digitada for 123456 (senha padrão inicial do sistema)
-        if (!senhaBate && usuario.getRole() == Role.ROLE_PROFISSIONAL && "123456".equals(request.senha().trim())) {
-            usuario.setSenhaHash(passwordEncoder.encode("123456"));
-            usuario.setPrimeiroAcesso(false);
-            usuario = usuarioRepository.save(usuario);
-            senhaBate = true;
-        }
-
         if (!senhaBate) {
             throw new BadCredentialsException("Login ou usuário inválido.");
         }
@@ -425,13 +423,27 @@ public class AuthService {
     }
 
     private String extrairSlugDoAmbiente(LoginRequest request) {
-        if (request != null && request.slug() != null && !request.slug().isBlank()) {
-            return request.slug().toLowerCase().trim();
+        return extrairSlugDeParametros(
+                request != null ? request.slug() : null,
+                request != null ? request.host() : null,
+                request != null ? request.origin() : null
+        );
+    }
+
+    private String extrairSlugDeParametros(String slugBody, String hostBody, String originBody) {
+        // Prioriza o cabeçalho real da requisição HTTP em produção para evitar spoofing via JSON body
+        String headerSlug = tenantResolverService.extrairSlugDaRequisicaoHttp();
+        if (headerSlug != null && !headerSlug.isBlank() && !isSlugPortalPrincipal(headerSlug)) {
+            return headerSlug.toLowerCase().trim();
         }
 
-        String host = request != null ? request.host() : null;
+        if (slugBody != null && !slugBody.isBlank()) {
+            return slugBody.toLowerCase().trim();
+        }
+
+        String host = hostBody;
         if (host == null || host.isBlank()) {
-            host = request != null ? request.origin() : null;
+            host = originBody;
         }
         if ((host == null || host.isBlank()) && httpServletRequest != null) {
             host = httpServletRequest.getHeader("X-Forwarded-Host");
@@ -566,6 +578,136 @@ public class AuthService {
         }
 
         throw new BadCredentialsException("Sessão inválida para alteração de senha.");
+    }
+
+    // =========================================================================
+    // RECUPERAÇÃO DE SENHA VIA CÓDIGO OTP (WHATSAPP)
+    // =========================================================================
+    private record ContaRecuperacao(String tipo, Long id, String nome, String telefoneWhatsApp) {}
+
+    private ContaRecuperacao localizarContaParaRecuperacao(String identificador, String slugAmbiente) {
+        if (identificador == null || identificador.isBlank()) return null;
+        String iden = identificador.trim();
+        String digits = iden.replaceAll("[^0-9]", "");
+
+        Lojista lojista = lojistaRepository.findByLoginIgnoreCase(iden)
+                .or(() -> lojistaRepository.findByEmailIgnoreCase(iden))
+                .orElse(null);
+        if (lojista == null && digits.length() >= 8) {
+            lojista = lojistaRepository.findByTelefoneWhatsApp(digits)
+                    .or(() -> lojistaRepository.findByTelefoneWhatsApp(iden))
+                    .orElse(null);
+        }
+        if (lojista != null && lojista.getSlug() != null && lojista.getSlug().equalsIgnoreCase(slugAmbiente)) {
+            return new ContaRecuperacao("LOJISTA", lojista.getId(), lojista.getNomeResponsavel(), lojista.getTelefoneWhatsApp());
+        }
+
+        Usuario usuario = selecionarUsuarioDoAmbiente(usuarioRepository.findAllByLoginIgnoreCase(iden), slugAmbiente);
+        if (usuario == null) {
+            usuario = selecionarUsuarioDoAmbiente(usuarioRepository.findAllByEmailIgnoreCase(iden), slugAmbiente);
+        }
+        if (usuario == null && digits.length() >= 8) {
+            usuario = selecionarUsuarioDoAmbiente(usuarioRepository.findAllByTelefoneWhatsApp(digits), slugAmbiente);
+        }
+        if (usuario != null && usuario.getRole() != Role.ROLE_CLIENTE) {
+            return new ContaRecuperacao("USUARIO", usuario.getId(), usuario.getNome(), usuario.getTelefoneWhatsApp());
+        }
+        return null;
+    }
+
+    @Transactional
+    public EsqueciSenhaResponse solicitarRecuperacaoSenha(EsqueciSenhaRequest request) {
+        String slugAmbiente = extrairSlugDeParametros(request.slug(), request.host(), request.origin());
+        ContaRecuperacao conta = localizarContaParaRecuperacao(request.identificador(), slugAmbiente);
+
+        String respostaGenerica = "Se os dados estiverem cadastrados neste estabelecimento, enviamos um código de 6 dígitos para o WhatsApp vinculado (válido por 15 minutos).";
+
+        if (conta == null || conta.telefoneWhatsApp() == null || conta.telefoneWhatsApp().isBlank()) {
+            log.info("[AuthService] Solicitação de recuperação ignorada silenciosamente (conta não localizada no ambiente {}).", slugAmbiente);
+            return new EsqueciSenhaResponse(respostaGenerica, "WHATSAPP");
+        }
+
+        // Invalida tokens anteriores ainda abertos
+        List<com.estetica.model.PasswordResetToken> abertos =
+                passwordResetTokenRepository.findByTipoContaAndContaIdAndUsadoFalse(conta.tipo(), conta.id());
+        for (var t : abertos) {
+            t.setUsado(true);
+        }
+        if (!abertos.isEmpty()) {
+            passwordResetTokenRepository.saveAll(abertos);
+        }
+
+        String codigo = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        com.estetica.model.PasswordResetToken resetToken = com.estetica.model.PasswordResetToken.builder()
+                .tipoConta(conta.tipo())
+                .contaId(conta.id())
+                .slugAmbiente(slugAmbiente)
+                .codigoHash(passwordEncoder.encode(codigo))
+                .expiraEm(LocalDateTime.now().plusMinutes(OTP_EXPIRACAO_MINUTOS))
+                .tentativas(0)
+                .usado(false)
+                .criadoEm(LocalDateTime.now())
+                .build();
+        passwordResetTokenRepository.save(resetToken);
+
+        notificacaoService.enviarCodigoRecuperacaoSenha(conta.telefoneWhatsApp(), conta.nome(), codigo);
+        log.info("[AuthService] Código OTP de recuperação gerado para {} #{} (ambiente={}).", conta.tipo(), conta.id(), slugAmbiente);
+
+        return new EsqueciSenhaResponse(respostaGenerica, "WHATSAPP");
+    }
+
+    @Transactional
+    public void redefinirSenhaComCodigo(RedefinirSenhaRequest request) {
+        String slugAmbiente = extrairSlugDeParametros(request.slug(), request.host(), request.origin());
+        ContaRecuperacao conta = localizarContaParaRecuperacao(request.identificador(), slugAmbiente);
+
+        if (conta == null) {
+            throw new RegraNegocioException("Código inválido ou expirado. Solicite um novo código.");
+        }
+
+        com.estetica.model.PasswordResetToken token = passwordResetTokenRepository
+                .findTopByTipoContaAndContaIdAndUsadoFalseOrderByCriadoEmDesc(conta.tipo(), conta.id())
+                .orElseThrow(() -> new RegraNegocioException("Código inválido ou expirado. Solicite um novo código."));
+
+        if (LocalDateTime.now().isAfter(token.getExpiraEm())) {
+            token.setUsado(true);
+            passwordResetTokenRepository.save(token);
+            throw new RegraNegocioException("O código expirou. Solicite um novo código de recuperação.");
+        }
+
+        if (token.getTentativas() >= OTP_MAX_TENTATIVAS) {
+            token.setUsado(true);
+            passwordResetTokenRepository.save(token);
+            throw new RegraNegocioException("Limite de tentativas excedido. Solicite um novo código.");
+        }
+
+        String codigoLimpo = request.codigo().replaceAll("\\D", "");
+        if (!passwordEncoder.matches(codigoLimpo, token.getCodigoHash())) {
+            token.setTentativas(token.getTentativas() + 1);
+            if (token.getTentativas() >= OTP_MAX_TENTATIVAS) {
+                token.setUsado(true);
+            }
+            passwordResetTokenRepository.save(token);
+            throw new RegraNegocioException("Código de verificação incorreto.");
+        }
+
+        String novaSenhaHash = passwordEncoder.encode(request.novaSenha().trim());
+        if ("LOJISTA".equals(conta.tipo())) {
+            Lojista lojista = lojistaRepository.findById(conta.id())
+                    .orElseThrow(() -> new RegraNegocioException("Conta não encontrada."));
+            lojista.setSenhaHash(novaSenhaHash);
+            lojistaRepository.save(lojista);
+        } else {
+            Usuario usuario = usuarioRepository.findById(conta.id())
+                    .orElseThrow(() -> new RegraNegocioException("Conta não encontrada."));
+            usuario.setSenhaHash(novaSenhaHash);
+            usuario.setPrimeiroAcesso(false);
+            usuarioRepository.save(usuario);
+        }
+
+        token.setUsado(true);
+        passwordResetTokenRepository.save(token);
+        log.info("[AuthService] Senha redefinida com sucesso via OTP para {} #{}.", conta.tipo(), conta.id());
     }
 }
 

@@ -394,6 +394,13 @@ export class ApiService {
     return this.http.post<CheckoutCartaoResponse>(`${this.baseUrl}/onboarding/assinatura/gerar-cartao`, payload);
   }
 
+  cancelarAssinatura(motivo?: string): Observable<{ cancelada: boolean; status: string; acessoAte?: string; mensagem: string }> {
+    return this.http.post<{ cancelada: boolean; status: string; acessoAte?: string; mensagem: string }>(
+      `${this.baseUrl}/onboarding/assinatura/cancelar`,
+      { motivo: motivo || '' }
+    );
+  }
+
   validarCupom(codigo: string, plano?: string, ciclo?: string): Observable<ValidarCupomResponse> {
     let params = new HttpParams().set('codigo', codigo);
     if (plano) params = params.set('plano', plano);

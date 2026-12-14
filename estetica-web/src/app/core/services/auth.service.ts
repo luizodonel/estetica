@@ -63,6 +63,26 @@ export class AuthService {
     return this.http.put<{ message: string }>(`${this.apiUrl}/alterar-senha`, { novaSenha });
   }
 
+  esqueciSenha(identificador: string): Observable<{ message: string; canalEnvio: string }> {
+    return this.http.post<{ message: string; canalEnvio: string }>(`${this.apiUrl}/esqueci-senha`, {
+      identificador,
+      slug: this.obterSlugAtual(),
+      host: typeof window !== 'undefined' ? window.location.host : '',
+      origin: typeof window !== 'undefined' ? window.location.origin : ''
+    });
+  }
+
+  redefinirSenha(identificador: string, codigo: string, novaSenha: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.apiUrl}/redefinir-senha`, {
+      identificador,
+      codigo,
+      novaSenha,
+      slug: this.obterSlugAtual(),
+      host: typeof window !== 'undefined' ? window.location.host : '',
+      origin: typeof window !== 'undefined' ? window.location.origin : ''
+    });
+  }
+
   primeiroAcesso(dados: { telefoneWhatsApp: string; novaSenha: string }): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/primeiro-acesso`, dados).pipe(
       tap(res => this.handleAuthSuccess(res))

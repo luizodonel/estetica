@@ -28,6 +28,7 @@ public class DisponibilidadeService {
     private final HorarioTrabalhoRepository horarioTrabalhoRepository;
     private final BloqueioAgendaRepository bloqueioAgendaRepository;
     private final AgendamentoRepository agendamentoRepository;
+    private final TenantResolverService tenantResolverService;
 
     private static final int STEP_MINUTOS = 15; // Granularidade da grade (15 em 15 minutos)
     private static final int ANTECEDENCIA_MINIMA_MINUTOS = 0; // Permite agendar imediatamente a partir do horário atual
@@ -45,6 +46,10 @@ public class DisponibilidadeService {
         int duracaoEfetiva = (duracaoCustomizada != null && duracaoCustomizada > 0)
                 ? duracaoCustomizada
                 : procedimento.getDuracaoMinutos();
+
+        if (!tenantResolverService.isAssinaturaTenantAtiva(procedimento.getTenant())) {
+            return new DisponibilidadeResponseDTO(data, procedimentoId, procedimento.getTitulo(), duracaoEfetiva, List.of());
+        }
 
         LocalDate hoje = LocalDate.now(ZONE_BRASIL);
         if (data.isBefore(hoje)) {

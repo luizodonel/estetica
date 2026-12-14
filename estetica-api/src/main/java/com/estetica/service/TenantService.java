@@ -211,6 +211,11 @@ public class TenantService {
 
     @Transactional
     public CadastroLojistaResponse cadastrarLojista(CadastroLojistaRequest request) {
+        // 0. Validação de aceite dos Termos de Uso e Política de Privacidade (LGPD)
+        if (!Boolean.TRUE.equals(request.aceiteTermos())) {
+            throw new RegraNegocioException("É obrigatório ler e aceitar os Termos de Uso e a Política de Privacidade (LGPD) para criar sua conta.");
+        }
+
         String cleanSlug = normalizarSlug(request.slug());
 
         if (cleanSlug.length() < 3) {
@@ -328,6 +333,8 @@ public class TenantService {
                 .statusPagamento("TRIAL")
                 .valorAdesao(valorInicial)
                 .dataVencimento(vencimentoTrial)
+                .termosAceitosEm(agora)
+                .versaoTermos("2026.1")
                 .ativo(true)
                 .build();
         lojista = lojistaRepository.save(lojista);
@@ -349,6 +356,8 @@ public class TenantService {
                 .statusPagamento("TRIAL")
                 .valorAdesao(valorInicial)
                 .dataVencimento(vencimentoTrial)
+                .termosAceitosEm(agora)
+                .versaoTermos("2026.1")
                 .ativo(true)
                 .build();
         tenant = tenantRepository.save(tenant);
@@ -470,36 +479,17 @@ public class TenantService {
                 lojista = lojistaRepository.findById(lojista.getId()).orElse(lojista);
             }
 
-            String token = null;
-            if (lojista != null) {
-                token = jwtService.gerarToken(lojista);
-            } else if (tenant != null && tenant.getAdminUsuario() != null) {
-                token = jwtService.gerarToken(tenant.getAdminUsuario());
-            }
-
-            UsuarioDTO adminDTO = null;
-            if (lojista != null) {
-                adminDTO = new UsuarioDTO(lojista.getId(), lojista.getNomeResponsavel(), lojista.getEmail(), lojista.getTelefoneWhatsApp(), Role.ROLE_ADMIN, true, false);
-            } else if (tenant != null && tenant.getAdminUsuario() != null) {
-                adminDTO = toUsuarioDTO(tenant.getAdminUsuario());
-            }
-
+            // Por segurança, nunca emitir token JWT administrativo em endpoint público.
+            // O cliente já autenticado permanece logado, e quem estava na tela de login refaz login com sua senha.
             return new StatusPagamentoResponse(
                     "approved",
                     true,
-                    token,
+                    null,
                     link,
                     slug,
                     tenant != null ? toPublicDTO(tenant) : null,
-                    adminDTO
+                    null
             );
-        }
-
-        UsuarioDTO adminDTO = null;
-        if (lojista != null) {
-            adminDTO = new UsuarioDTO(lojista.getId(), lojista.getNomeResponsavel(), lojista.getEmail(), lojista.getTelefoneWhatsApp(), Role.ROLE_ADMIN, lojista.getAtivo(), false);
-        } else if (tenant != null && tenant.getAdminUsuario() != null) {
-            adminDTO = toUsuarioDTO(tenant.getAdminUsuario());
         }
 
         return new StatusPagamentoResponse(
@@ -509,7 +499,7 @@ public class TenantService {
                 link,
                 slug,
                 tenant != null ? toPublicDTO(tenant) : null,
-                adminDTO
+                null
         );
     }
 
@@ -551,6 +541,67 @@ public class TenantService {
         if ("PAYMENT_CONFIRMED".equals(evento) || "PAYMENT_RECEIVED".equals(evento)) {
             efetivarPagamentoAprovado(lojista, tenant, pay.id(), pay.value(), null,
                     (pay.description() != null ? pay.description() : "") + " " + (extRef != null ? extRef : ""));
+            return true;
+        }
+
+        if ("PAYMENT_REFUNDED".equals(evento)
+                || "PAYMENT_CHARGEBACK_REQUESTED".equals(evento)
+                || "PAYMENT_CHARGEBACK_DISPUTE".equals(evento)) {
+            LocalDateTime agora = LocalDateTime.now();
+            log.warn("[ASAAS WEBHOOK] Evento de estorno/chargeback {} recebido para pagamento {} (lojista={}). Suspendendo acesso.",
+                    evento, pay.id(), lojista != null ? lojista.getSlug() : tenant.getSlug());
+            if (lojista != null) {
+                lojista.setStatusPagamento("ESTORNADO");
+                lojista.setAtivo(false);
+                lojista.setDataVencimento(agora);
+                lojista.setAsaasSubscriptionId(null);
+                lojistaRepository.save(lojista);
+            }
+            if (tenant != null) {
+                tenant.setStatusPagamento("ESTORNADO");
+                tenant.setAtivo(false);
+                tenant.setDataVencimento(agora);
+                tenant.setAsaasSubscriptionId(null);
+                tenantRepository.save(tenant);
+            }
+            return true;
+        }
+
+        if ("PAYMENT_OVERDUE".equals(evento)) {
+            LocalDateTime agora = LocalDateTime.now();
+            log.warn("[ASAAS WEBHOOK] Pagamento vencido (PAYMENT_OVERDUE) {} para lojista={}.",
+                    pay.id(), lojista != null ? lojista.getSlug() : tenant.getSlug());
+            if (lojista != null && (lojista.getDataVencimento() == null || agora.isAfter(lojista.getDataVencimento()))) {
+                lojista.setStatusPagamento("VENCIDA");
+                lojistaRepository.save(lojista);
+            }
+            if (tenant != null && (tenant.getDataVencimento() == null || agora.isAfter(tenant.getDataVencimento()))) {
+                tenant.setStatusPagamento("VENCIDA");
+                tenantRepository.save(tenant);
+            }
+            return true;
+        }
+
+        if ("SUBSCRIPTION_DELETED".equals(evento) || "SUBSCRIPTION_INACTIVATED".equals(evento)) {
+            LocalDateTime agora = LocalDateTime.now();
+            log.info("[ASAAS WEBHOOK] Recorrência cancelada ({}) para lojista={}.",
+                    evento, lojista != null ? lojista.getSlug() : tenant.getSlug());
+            if (lojista != null) {
+                lojista.setAsaasSubscriptionId(null);
+                lojista.setStatusPagamento("CANCELADA");
+                if (lojista.getCancelamentoSolicitadoEm() == null) {
+                    lojista.setCancelamentoSolicitadoEm(agora);
+                }
+                lojistaRepository.save(lojista);
+            }
+            if (tenant != null) {
+                tenant.setAsaasSubscriptionId(null);
+                tenant.setStatusPagamento("CANCELADA");
+                if (tenant.getCancelamentoSolicitadoEm() == null) {
+                    tenant.setCancelamentoSolicitadoEm(agora);
+                }
+                tenantRepository.save(tenant);
+            }
             return true;
         }
 
@@ -923,8 +974,7 @@ public class TenantService {
     public TenantPublicDTO atualizarBanner(AtualizarBannerRequest req) {
         ClinicaTenant tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
         if (tenant == null) {
-            tenant = tenantRepository.findAll().stream().findFirst()
-                    .orElseThrow(() -> new RecursoNaoEncontradoException("Estabelecimento não encontrado."));
+            throw new RecursoNaoEncontradoException("Estabelecimento não encontrado para o usuário autenticado.");
         }
         if (req.bannerTag() != null) tenant.setBannerTag(req.bannerTag().trim());
         if (req.bannerTitulo() != null) tenant.setBannerTitulo(req.bannerTitulo().trim());
@@ -939,8 +989,7 @@ public class TenantService {
     public TenantPublicDTO atualizarIdentidadeVisual(AtualizarIdentidadeVisualRequest req) {
         ClinicaTenant tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
         if (tenant == null) {
-            tenant = tenantRepository.findAll().stream().findFirst()
-                    .orElseThrow(() -> new RecursoNaoEncontradoException("Estabelecimento não encontrado."));
+            throw new RecursoNaoEncontradoException("Estabelecimento não encontrado para o usuário autenticado.");
         }
 
         if (req.nomeEmpresa() != null && !req.nomeEmpresa().isBlank()) {
@@ -955,8 +1004,19 @@ public class TenantService {
                 mudouSetor = tenant.getSetor() != null && !tenant.getSetor().equals(st);
                 novoSetor = st;
                 if (mudouSetor) {
-                    log.warn("[TenantService] Tenant {} mudou de setor de {} para {}. Limpando dados anteriores...", tenant.getId(), tenant.getSetor(), st);
-                    limparDadosDoTenantPorMudancaDeSetor(tenant.getId());
+                    // Preserva prontuários clínicos, agendamentos e clientes por segurança/LGPD.
+                    // Só reinicia catálogo padrão se o administrador confirmar explicitamente e não houver histórico clínico.
+                    if (Boolean.TRUE.equals(req.confirmarResetDados())) {
+                        long qtdProntuarios = historicoAtendimentoRepository.count();
+                        if (qtdProntuarios > 0) {
+                            log.warn("[TenantService] Reset de dados ignorado para preservar histórico clínico/prontuários do tenant {}.", tenant.getId());
+                        } else {
+                            limparDadosDoTenantPorMudancaDeSetor(tenant.getId());
+                        }
+                    } else {
+                        log.info("[TenantService] Tenant {} alterou setor de {} para {} preservando agendamentos, clientes e prontuários.",
+                                tenant.getId(), tenant.getSetor(), st);
+                    }
                     tenant.setBannerTag(getBannerTagPadrao(st));
                     tenant.setBannerTitulo(getBannerTituloPadrao(st));
                     tenant.setBannerSubtitulo(getBannerSubtituloPadrao(st));
@@ -1264,41 +1324,63 @@ public class TenantService {
         return resPromo.valorFinal();
     }
 
-    @Transactional
-    public AssinaturaStatusResponse obterStatusAssinatura(String slugParam) {
-        ClinicaTenant tenant = null;
+    private record ContextoAssinatura(com.estetica.model.Lojista lojista, ClinicaTenant tenant) {}
+
+    /**
+     * Resolve o contexto de assinatura exclusivamente para o estabelecimento do usuário autenticado.
+     * Previne IDOR cross-tenant: apenas o Administrador Master pode informar slug de outro cliente.
+     */
+    private ContextoAssinatura resolverContextoAssinaturaAutenticado(String slugParam) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isMaster = tenantResolverService.isUsuarioMasterAutenticado();
+
         com.estetica.model.Lojista lojista = null;
+        ClinicaTenant tenant = null;
 
-        if (slugParam != null && !slugParam.isBlank()) {
-            lojista = lojistaRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
-            tenant = tenantRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
+        if (isMaster) {
+            if (slugParam != null && !slugParam.isBlank()) {
+                lojista = lojistaRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
+                tenant = tenantRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
+            }
+            if (lojista == null && tenant == null) {
+                tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
+                if (tenant != null && tenant.getSlug() != null) {
+                    lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
+                }
+            }
+            return new ContextoAssinatura(lojista, tenant);
         }
 
-        if (lojista == null) {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof com.estetica.model.Lojista l) {
-                lojista = lojistaRepository.findById(l.getId()).orElse(null);
-            }
-
-            if (lojista == null && auth != null && auth.getPrincipal() instanceof Usuario u && u.getTenant() != null) {
-                tenant = u.getTenant();
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
-
-        if (lojista == null && tenant == null) {
-            tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-            if (tenant != null) {
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
-
-        if (lojista == null && tenant == null) {
-            lojista = lojistaRepository.findAll().stream().findFirst().orElse(null);
-            if (lojista != null) {
+        if (auth != null && auth.getPrincipal() instanceof com.estetica.model.Lojista l) {
+            lojista = lojistaRepository.findById(l.getId()).orElse(null);
+            if (lojista != null && lojista.getSlug() != null) {
                 tenant = tenantRepository.findBySlugIgnoreCase(lojista.getSlug()).orElse(null);
             }
+        } else if (auth != null && auth.getPrincipal() instanceof Usuario u && u.getTenant() != null) {
+            tenant = tenantRepository.findById(u.getTenant().getId()).orElse(u.getTenant());
+            if (tenant != null && tenant.getSlug() != null) {
+                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
+            }
         }
+
+        if (lojista == null && tenant == null) {
+            throw new RegraNegocioException("Estabelecimento autenticado não encontrado para gerenciar assinatura.");
+        }
+
+        String slugProprio = lojista != null ? lojista.getSlug() : tenant.getSlug();
+        if (slugParam != null && !slugParam.isBlank() && slugProprio != null
+                && !slugParam.trim().equalsIgnoreCase(slugProprio.trim())) {
+            throw new RegraNegocioException("Acesso negado: Você não tem permissão para consultar ou alterar a assinatura de outro estabelecimento.");
+        }
+
+        return new ContextoAssinatura(lojista, tenant);
+    }
+
+    @Transactional
+    public AssinaturaStatusResponse obterStatusAssinatura(String slugParam) {
+        ContextoAssinatura ctx = resolverContextoAssinaturaAutenticado(slugParam);
+        com.estetica.model.Lojista lojista = ctx.lojista();
+        ClinicaTenant tenant = ctx.tenant();
 
         if (lojista == null && tenant == null) {
             throw new RegraNegocioException("Nenhuma assinatura de lojista encontrada.");
@@ -1334,8 +1416,10 @@ public class TenantService {
         boolean vencida = agora.isAfter(vencimento);
         String statusPagAtual = lojista != null ? lojista.getStatusPagamento() : (tenant != null ? tenant.getStatusPagamento() : "PENDENTE");
         boolean emTrial = "TRIAL".equalsIgnoreCase(statusPagAtual);
-        boolean podeRenovar = emTrial || diasRestantes <= 5 || vencida;
-        String status = vencida ? "VENCIDA" : (emTrial ? "TRIAL" : (diasRestantes <= 5 ? "VENCENDO" : "ATIVA"));
+        boolean cancelada = "CANCELADA".equalsIgnoreCase(statusPagAtual);
+        boolean estornada = "ESTORNADO".equalsIgnoreCase(statusPagAtual);
+        boolean podeRenovar = emTrial || cancelada || estornada || diasRestantes <= 5 || vencida;
+        String status = estornada ? "ESTORNADO" : (vencida ? "VENCIDA" : (cancelada ? "CANCELADA" : (emTrial ? "TRIAL" : (diasRestantes <= 5 ? "VENCENDO" : "ATIVA"))));
 
         BeneficioAtivoDTO beneficioAtivo = montarBeneficioAtivoDTO(lojista, tenant);
         BigDecimal valorAtivo = (beneficioAtivo != null && beneficioAtivo.valorPromocional() != null)
@@ -1367,6 +1451,12 @@ public class TenantService {
         }
 
         LocalDateTime dataPagamento = lojista != null ? lojista.getDataPagamento() : (tenant != null ? tenant.getDataPagamento() : null);
+        String planoAtual = (lojista != null && lojista.getPlanoContratado() != null)
+                ? lojista.getPlanoContratado()
+                : (tenant != null && tenant.getPlanoContratado() != null ? tenant.getPlanoContratado() : "PRO");
+        boolean recorrenciaAtiva = (lojista != null && lojista.getAsaasSubscriptionId() != null && !lojista.getAsaasSubscriptionId().isBlank())
+                || (tenant != null && tenant.getAsaasSubscriptionId() != null && !tenant.getAsaasSubscriptionId().isBlank());
+        LocalDateTime cancelamentoSolicitadoEm = lojista != null ? lojista.getCancelamentoSolicitadoEm() : tenant.getCancelamentoSolicitadoEm();
 
         return new AssinaturaStatusResponse(
                 nomeEmpresa,
@@ -1380,7 +1470,10 @@ public class TenantService {
                 paymentId,
                 pixCopiaCola,
                 pixQrCodeBase64,
-                beneficioAtivo
+                beneficioAtivo,
+                planoAtual,
+                recorrenciaAtiva,
+                cancelamentoSolicitadoEm
         );
     }
 
@@ -1396,38 +1489,9 @@ public class TenantService {
 
     @Transactional
     public AssinaturaStatusResponse forcarGerarPixRenovacao(String slugParam, String planoParam, String cicloParam, String cupomParam) {
-        ClinicaTenant tenant = null;
-        com.estetica.model.Lojista lojista = null;
-
-        if (slugParam != null && !slugParam.isBlank()) {
-            lojista = lojistaRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
-            tenant = tenantRepository.findBySlugIgnoreCase(slugParam.trim()).orElse(null);
-        }
-
-        if (lojista == null) {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof com.estetica.model.Lojista l) {
-                lojista = lojistaRepository.findById(l.getId()).orElse(null);
-            }
-            if (lojista == null && auth != null && auth.getPrincipal() instanceof Usuario u && u.getTenant() != null) {
-                tenant = u.getTenant();
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
-
-        if (lojista == null && tenant == null) {
-            tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-            if (tenant != null) {
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
-
-        if (lojista == null && tenant == null) {
-            lojista = lojistaRepository.findAll().stream().findFirst().orElse(null);
-            if (lojista != null) {
-                tenant = tenantRepository.findBySlugIgnoreCase(lojista.getSlug()).orElse(null);
-            }
-        }
+        ContextoAssinatura ctx = resolverContextoAssinaturaAutenticado(slugParam);
+        com.estetica.model.Lojista lojista = ctx.lojista();
+        ClinicaTenant tenant = ctx.tenant();
 
         String nomeEmpresa = lojista != null ? lojista.getNomeEmpresa() : (tenant != null ? tenant.getNomeEmpresa() : "Estabelecimento");
         LocalDateTime agora = LocalDateTime.now();
@@ -1487,6 +1551,9 @@ public class TenantService {
                 boolean vencida = agora.isAfter(vencimento);
                 String stAtual = lojista != null ? lojista.getStatusPagamento() : (tenant != null ? tenant.getStatusPagamento() : "TRIAL");
                 String stResp = vencida ? "VENCIDA" : ("TRIAL".equalsIgnoreCase(stAtual) ? "TRIAL" : "VENCENDO");
+                boolean recorrenciaAtiva = asaas.subscriptionId() != null
+                        || (lojista != null && lojista.getAsaasSubscriptionId() != null);
+                LocalDateTime cancelSol = lojista != null ? lojista.getCancelamentoSolicitadoEm() : (tenant != null ? tenant.getCancelamentoSolicitadoEm() : null);
 
                 return new AssinaturaStatusResponse(
                         nomeEmpresa,
@@ -1500,7 +1567,10 @@ public class TenantService {
                         paymentId,
                         pixCopiaCola,
                         pixQrCodeBase64,
-                        beneficioAtivo
+                        beneficioAtivo,
+                        planoNorm,
+                        recorrenciaAtiva,
+                        cancelSol
                 );
             }
         } catch (RegraNegocioException ex) {
@@ -1519,31 +1589,9 @@ public class TenantService {
             throw new RegraNegocioException("Dados do pagamento não informados.");
         }
 
-        ClinicaTenant tenant = null;
-        com.estetica.model.Lojista lojista = null;
-
-        if (request.slug() != null && !request.slug().isBlank()) {
-            lojista = lojistaRepository.findBySlugIgnoreCase(request.slug().trim()).orElse(null);
-            tenant = tenantRepository.findBySlugIgnoreCase(request.slug().trim()).orElse(null);
-        }
-
-        if (lojista == null) {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof com.estetica.model.Lojista l) {
-                lojista = lojistaRepository.findById(l.getId()).orElse(null);
-            }
-            if (lojista == null && auth != null && auth.getPrincipal() instanceof Usuario u && u.getTenant() != null) {
-                tenant = u.getTenant();
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
-
-        if (lojista == null && tenant == null) {
-            tenant = tenantResolverService.getTenantDoUsuarioAutenticado();
-            if (tenant != null) {
-                lojista = lojistaRepository.findBySlugIgnoreCase(tenant.getSlug()).orElse(null);
-            }
-        }
+        ContextoAssinatura ctx = resolverContextoAssinaturaAutenticado(request.slug());
+        com.estetica.model.Lojista lojista = ctx.lojista();
+        ClinicaTenant tenant = ctx.tenant();
 
         if (lojista == null && tenant == null) {
             throw new RegraNegocioException("Estabelecimento não encontrado para processar a assinatura.");
@@ -1609,6 +1657,63 @@ public class TenantService {
                 asaas.pagamentoConfirmado()
                         ? "Assinatura aprovada e ativada com sucesso!"
                         : "Pagamento enviado para confirmação da operadora. Assim que aprovado, seu plano será liberado automaticamente."
+        );
+    }
+
+    /**
+     * Cancelamento self-service da recorrência de assinatura do estabelecimento autenticado.
+     * Cancela cobranças futuras no Asaas e mantém acesso ativo até o fim do período já contratado.
+     */
+    @Transactional
+    public CancelarAssinaturaResponse cancelarAssinatura(CancelarAssinaturaRequest request) {
+        ContextoAssinatura ctx = resolverContextoAssinaturaAutenticado(null);
+        com.estetica.model.Lojista lojista = ctx.lojista();
+        ClinicaTenant tenant = ctx.tenant();
+
+        if (lojista == null && tenant == null) {
+            throw new RegraNegocioException("Nenhuma assinatura encontrada para cancelar.");
+        }
+
+        String subId = (lojista != null && lojista.getAsaasSubscriptionId() != null && !lojista.getAsaasSubscriptionId().isBlank())
+                ? lojista.getAsaasSubscriptionId()
+                : (tenant != null ? tenant.getAsaasSubscriptionId() : null);
+
+        if (subId != null && !subId.isBlank()) {
+            asaasService.cancelarAssinatura(subId);
+        }
+
+        LocalDateTime agora = LocalDateTime.now();
+        String motivo = (request != null && request.motivo() != null && !request.motivo().isBlank())
+                ? request.motivo().trim().substring(0, Math.min(request.motivo().trim().length(), 280))
+                : "Cancelamento solicitado pelo administrador no painel.";
+
+        LocalDateTime acessoAte = lojista != null ? lojista.getDataVencimento() : tenant.getDataVencimento();
+
+        if (lojista != null) {
+            lojista.setAsaasSubscriptionId(null);
+            lojista.setStatusPagamento("CANCELADA");
+            lojista.setCancelamentoSolicitadoEm(agora);
+            lojista.setMotivoCancelamento(motivo);
+            lojistaRepository.save(lojista);
+        }
+        if (tenant != null) {
+            tenant.setAsaasSubscriptionId(null);
+            tenant.setStatusPagamento("CANCELADA");
+            tenant.setCancelamentoSolicitadoEm(agora);
+            tenant.setMotivoCancelamento(motivo);
+            tenantRepository.save(tenant);
+        }
+
+        log.info("[TenantService] Assinatura cancelada pelo cliente (slug={}). Acesso preservado até {}.",
+                lojista != null ? lojista.getSlug() : tenant.getSlug(), acessoAte);
+
+        return new CancelarAssinaturaResponse(
+                true,
+                "CANCELADA",
+                acessoAte,
+                acessoAte != null && acessoAte.isAfter(agora)
+                        ? "Assinatura cancelada com sucesso. Não haverá novas cobranças e seu acesso continua ativo até o final do período pago."
+                        : "Assinatura cancelada com sucesso. Não haverá novas cobranças."
         );
     }
 }

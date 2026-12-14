@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -19,36 +19,59 @@ public class AgendamentoScheduler {
 
     private final AgendamentoRepository agendamentoRepository;
     private final NotificacaoService notificacaoService;
+    private final TenantResolverService tenantResolverService;
+    private final TransactionTemplate transactionTemplate;
 
-    // Roda a cada 15 minutos procurando agendamentos nas próximas 24 horas que ainda não receberam lembrete
+    /**
+     * Roda a cada 15 minutos procurando agendamentos nas próximas 24 horas sem lembrete enviado.
+     * Importante: NÃO mantém transação JDBC aberta durante o envio HTTP/sleep para não esgotar o pool HikariCP.
+     */
     @Scheduled(cron = "0 */15 * * * *")
-    @Transactional
     public void processarLembretesPreConsulta() {
-        LocalDateTime agora = LocalDateTime.now();
+        LocalDateTime agora = LocalDateTime.now(DisponibilidadeService.ZONE_BRASIL);
         LocalDateTime daqui24Horas = agora.plusHours(24);
 
-        List<Agendamento> agendamentosParaLembrar = agendamentoRepository.findAgendamentosParaLembrete(
-                List.of(StatusAgendamento.PENDENTE, StatusAgendamento.CONFIRMADO),
-                agora,
-                daqui24Horas
-        );
+        List<Agendamento> agendamentosParaLembrar = transactionTemplate.execute(status -> {
+            status.setRollbackOnly();
+            return agendamentoRepository.findAgendamentosParaLembrete(
+                    List.of(StatusAgendamento.PENDENTE, StatusAgendamento.CONFIRMADO),
+                    agora,
+                    daqui24Horas
+            );
+        });
 
-        if (!agendamentosParaLembrar.isEmpty()) {
-            log.info("[SCHEDULER] Encontrados {} agendamentos elegíveis para disparo de lembrete de consulta.", agendamentosParaLembrar.size());
-            for (int i = 0; i < agendamentosParaLembrar.size(); i++) {
-                Agendamento a = agendamentosParaLembrar.get(i);
-                try {
-                    notificacaoService.enviarLembretePreConsulta(a);
-                    a.setLembreteEnviado(true);
-                    agendamentoRepository.save(a);
+        if (agendamentosParaLembrar == null || agendamentosParaLembrar.isEmpty()) {
+            return;
+        }
 
-                    // Delay humanizado anti-banimento entre lembretes consecutivos (6 a 11 segundos)
-                    if (i < agendamentosParaLembrar.size() - 1) {
-                        notificacaoService.aguardarDelayHumanizado(6000, 11000);
-                    }
-                } catch (Exception e) {
-                    log.error("Erro ao enviar lembrete para agendamento #{}", a.getId(), e);
+        log.info("[SCHEDULER] Encontrados {} agendamentos elegíveis para disparo de lembrete de consulta.", agendamentosParaLembrar.size());
+
+        for (int i = 0; i < agendamentosParaLembrar.size(); i++) {
+            Agendamento a = agendamentosParaLembrar.get(i);
+            try {
+                if (a.getTenant() != null && !tenantResolverService.isAssinaturaTenantAtiva(a.getTenant())) {
+                    continue;
                 }
+
+                // Envio HTTP executado FORA de qualquer transação de banco
+                boolean enviado = notificacaoService.enviarLembretePreConsulta(a);
+
+                if (enviado) {
+                    Long agendamentoId = a.getId();
+                    transactionTemplate.executeWithoutResult(tx -> agendamentoRepository.findById(agendamentoId).ifPresent(ent -> {
+                        ent.setLembreteEnviado(true);
+                        agendamentoRepository.save(ent);
+                    }));
+                } else {
+                    log.warn("[SCHEDULER] Lembrete do agendamento #{} não pôde ser entregue agora; ficará elegível para nova tentativa.", a.getId());
+                }
+
+                // Delay humanizado fora da transação entre lembretes consecutivos
+                if (enviado && i < agendamentosParaLembrar.size() - 1) {
+                    notificacaoService.aguardarDelayHumanizado(6000, 11000);
+                }
+            } catch (Exception e) {
+                log.error("[SCHEDULER] Erro ao processar lembrete para agendamento #{}", a.getId(), e);
             }
         }
     }

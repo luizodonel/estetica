@@ -18,6 +18,7 @@ public class TenantResolverService {
 
     private final ClinicaTenantRepository tenantRepository;
     private final ProfissionalRepository profissionalRepository;
+    private final com.estetica.repository.LojistaRepository lojistaRepository;
     private final jakarta.servlet.http.HttpServletRequest httpServletRequest;
 
     public ClinicaTenant getTenantDoUsuarioAutenticado() {
@@ -75,9 +76,62 @@ public class TenantResolverService {
         return getTenantDoUsuarioAutenticado();
     }
 
+    public boolean isUsuarioMasterAutenticado() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return false;
+        }
+        if (auth.getPrincipal() instanceof Usuario usuario) {
+            return usuario.getRole() == Role.ROLE_ADMIN
+                    && (usuario.getTenant() == null || "admin@logistadigital.com.br".equalsIgnoreCase(usuario.getEmail()));
+        }
+        return false;
+    }
+
+    public boolean isAssinaturaTenantAtiva(ClinicaTenant tenant) {
+        if (tenant == null) return true;
+        String slug = tenant.getSlug();
+        if ("agendoou".equalsIgnoreCase(slug) || "estetica".equalsIgnoreCase(slug)) {
+            return true;
+        }
+        if (Boolean.FALSE.equals(tenant.getAtivo())) {
+            return false;
+        }
+        com.estetica.model.Lojista lojista = (slug != null)
+                ? lojistaRepository.findBySlugIgnoreCase(slug).orElse(null)
+                : null;
+        if (lojista != null && Boolean.FALSE.equals(lojista.getAtivo())) {
+            return false;
+        }
+        String status = (lojista != null && lojista.getStatusPagamento() != null)
+                ? lojista.getStatusPagamento()
+                : tenant.getStatusPagamento();
+        if ("ESTORNADO".equalsIgnoreCase(status) || "PENDENTE".equalsIgnoreCase(status)) {
+            return false;
+        }
+        java.time.LocalDateTime vencimento = (lojista != null && lojista.getDataVencimento() != null)
+                ? lojista.getDataVencimento()
+                : tenant.getDataVencimento();
+        if (vencimento != null && java.time.LocalDateTime.now().isAfter(vencimento)) {
+            return false;
+        }
+        return true;
+    }
+
+    public void validarAssinaturaTenantAtiva(ClinicaTenant tenant) {
+        if (!isAssinaturaTenantAtiva(tenant)) {
+            throw new com.estetica.exception.RegraNegocioException(
+                    "A agenda online deste estabelecimento está temporariamente indisponível. Entre em contato diretamente com o estabelecimento."
+            );
+        }
+    }
+
     public void validarPertenceAoTenantAtual(ClinicaTenant entidadeTenant, String mensagemErro) {
+        if (isUsuarioMasterAutenticado()) {
+            return;
+        }
         ClinicaTenant tenantAtual = getTenantDoUsuarioAutenticado();
-        if (tenantAtual != null && entidadeTenant != null && !entidadeTenant.getId().equals(tenantAtual.getId())) {
+        if (tenantAtual == null || entidadeTenant == null || !entidadeTenant.getId().equals(tenantAtual.getId())) {
             throw new com.estetica.exception.RegraNegocioException(mensagemErro);
         }
     }
