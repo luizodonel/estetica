@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agendoou-pwa-v1';
+const CACHE_NAME = 'agendoou-pwa-v2';
 const STATIC_ASSETS = ['/', '/manifest.webmanifest', '/logo-agendoou.png', '/favicon.ico'];
 
 self.addEventListener('install', (event) => {
@@ -20,7 +20,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  // Nunca faz cache de chamadas de API
+  // Ignora requisições externas (ex: Google Analytics, GTM, Google Fonts) e chamadas de API
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
